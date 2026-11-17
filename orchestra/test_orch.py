@@ -63,10 +63,15 @@ class WakeDecision(unittest.TestCase):
 
     def test_housekeeping_mail_never_wakes(self):
         mail = [{"id": "h1", "type": "heartbeat", "subject": "alive"},
-                {"id": "s1", "type": "status", "subject": "50%"}]
+                {"id": "h2", "type": "heartbeat", "subject": "alive"}]
         self.assertEqual(orch.wake_reasons([], mail, [], None), ([], []))
         self.assertTrue(orch.housekeeping_only(mail))
         self.assertFalse(orch.housekeeping_only(mail + [{"id": "d1", "type": "worker_done"}]))
+
+    def test_status_mail_wakes_because_it_can_carry_steering(self):
+        mail = [{"id": "s1", "type": "status", "subject": "NIM is live"}]
+        self.assertEqual(orch.wake_reasons([], mail, [], None), (["status: NIM is live"], ["s1"]))
+        self.assertFalse(orch.housekeeping_only(mail))
         self.assertFalse(orch.housekeeping_only([]))
 
     def test_attention_wakes_once(self):

@@ -8,10 +8,11 @@
   idle for a full period without running `idle`.
 - Orca itself types "You have N orchestration messages" into an idle coordinator for unread mail of any
   type that no live `check --wait` covers, heartbeats included. So the waker always holds a peek-wait:
-  every type while armed (it decides about waking), heartbeat/status only while the orchestrator is busy.
+  every type while armed (it decides about waking), heartbeats only while the orchestrator is busy.
   `orca orchestration check --peek --wait --timeout-ms 30000` blocks in Orca with no LLM involved; wake
   signals in `wake/<id>` are read every slice.
-- Heartbeat/status mail never wakes anyone: the waker consumes and acks batches made only of it.
+- Heartbeat mail never wakes anyone: the waker consumes and acks batches made only of heartbeats.
+  `status` mail wakes, because parents use it to steer.
   Consuming without `--ack` never marks mail read, so a batch holding real mail stays for the orchestrator.
 - `wake_reasons`: new real mail (ids not reported yet), signals, and at full checks only, dispatches whose
   attention requires action plus ready tasks with no active worker. Keys are remembered, so one event
