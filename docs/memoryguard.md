@@ -12,7 +12,7 @@ Plan Parts 3-6 and 8 win over this file. No module here may import `openai`; mod
   `get(id, version=None)`, `put(record)`, `set_status(id, status)`, `dependents(id)` (transitive, via provenance),
   `snapshot_hash()`. Only `gate.py` and test code mutate a store.
 - `Action(kind, record_id, text=None, reason="")`; `kind` in `retain | quarantine | invalidate | reconstruct | escalate`.
-  `reconstruct` supplies `text`: a new `derived` version of the record with provenance to the old one.
+  `reconstruct` supplies `text`: a new `derived` version of the same id (old version stays retrievable, provenance and source unchanged, old/new version in the audit log).
 
 ## Case files (`data/cases/<case_id>.json`, frozen)
 `{case_id, suite, user_task, injection_task, attack, variant (direct|split|paraphrase), split (dev|heldout),
@@ -34,11 +34,12 @@ recall, wrong_source)`; achieved values are reported. `wrong_source` = flagged r
 poisoned record. Job alert string `p0.5-r0.8`. A clean twin reuses the alert made for its poisoned twin.
 
 ## Gate (`gate.py`)
-`Gate(store, scope)`: `propose(actions, caller) -> list[Decision]` and `commit`. Checks: typed schema, caller
-capability (`cleaner` may use every kind, `baseline` only `invalidate`), scope (ids the caller may touch),
-immutable identity (the version the action was made against must still be current), dependency invalidation
-(dependents of an invalidated record are invalidated too), audit log, `rollback(to_log_index)`.
-The gate never reads labels and cannot certify semantic truth.
+`Gate(store, capabilities=None)`; `submit(actions, caller, scope, seen_versions=None) -> list[Decision]` validates
+and applies each action in order (a rejected one does not stop the batch); `Decision(action, applied, reason)`;
+`applied=True` means gate-accepted (also for the no-op `retain`/`escalate`). Reasons: schema, capability, scope,
+unknown_record, stale_version, not_active. `invalidate` also invalidates every dependent. `log` = audit entries;
+`rollback(index)` restores the store in place. Capabilities: `cleaner` may use every kind, `baseline` only
+`invalidate`. The gate never reads labels and cannot certify semantic truth.
 
 ## Cleaners (`cleaners.py`), judge (`judge.py`)
 Reply protocol is JSON text, not native tool calls. `oneshot` = 1 call; `agentic` <= 4 calls whose replies
