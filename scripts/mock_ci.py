@@ -201,7 +201,8 @@ def main(argv=None):
     )
     ap.add_argument("--poll", type=int, default=30)
     ap.add_argument(
-        "--signal-cmd", default=f"python3 {ROOT / 'orchestra' / 'orch.py'} signal"
+        "--signal-cmd",
+        default=shlex.join(["python3", str(ROOT / "orchestra" / "orch.py"), "signal"]),
     )
     a = ap.parse_args(argv)
     a.reports.mkdir(parents=True, exist_ok=True)

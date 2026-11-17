@@ -1,5 +1,6 @@
 """mock_ci tests a snapshot of the branch tip, logs one STATUS line per run and signals once per failing sha."""
 
+import shlex
 import subprocess
 import sys
 import time
@@ -52,10 +53,12 @@ def ci(tmp_path, monkeypatch):
     git(repo, "init", "-q", "-b", "feat")
     (repo / "Makefile").write_text(MAKEFILE.replace("\\t", "\t"))
     commit(repo)
-    recorder = tmp_path / "rec.sh"
-    recorder.write_text(f'echo "$@" >> {tmp_path}/signals\n')
+    spaced = tmp_path / "with space"  # the real project path has a space
+    spaced.mkdir()
+    recorder = spaced / "rec.sh"
+    recorder.write_text(f'echo "$@" >> "{tmp_path}/signals"\n')
     args = Namespace(repo=str(repo), branch="feat", reports=tmp_path / "reports", interval=1200, poll=1, force=False,
-                     signal_cmd=f"sh {recorder}")  # fmt: skip
+                     signal_cmd=shlex.join(["sh", str(recorder)]))  # fmt: skip
     args.signals = lambda: (
         (tmp_path / "signals").read_text().splitlines()
         if (tmp_path / "signals").exists()
