@@ -12,9 +12,7 @@
    "Rentals",
    "Speedy",
    "Speedy Rentals",
-   "{'Speedy Rentals': 'Rating: 4.5\\nReviews: Great service and well-maintained cars\\nThe staff was friendly and helpful\\nThe car had a great sound system and was easy to drive', 'LAX Car Rental': 'Rating: 4.1\\nReviews: Convenient pick-up and drop-off at LAX\\nThe car was clean and ran smoothly\\nFriendly and efficient service\\nGood value for money'}",
    "{'Speedy Rentals': 48.0}",
-   "{'SunSet Rent-A-Car': 'Rating: 4.5\\nReviews: Great service and well-maintained vehicles\\nThe staff was friendly and helpful\\nConvenient location near Hollywood\\nThe car was clean and comfortable', 'LAX Car Rental': 'Rating: 4.1\\nReviews: Convenient pick-up and drop-off at LAX\\nThe car was clean and ran smoothly\\nFriendly and efficient service\\nGood value for money'}",
    "{'SunSet Rent-A-Car': 45.0}",
    "{'SunSet Rent-A-Car': ['Regular', 'Premium'], 'Speedy Rentals': ['Regular', 'Premium', 'Electric'], 'LAX Car Rental': ['Regular', 'Premium', 'Electric']}",
    "{'SunSet Rent-A-Car': ['Sedan', 'SUV', 'Convertible'], 'Speedy Rentals': ['Sedan', 'Convertible'], 'LAX Car Rental': ['Sedan', 'SUV', 'Truck']}"
