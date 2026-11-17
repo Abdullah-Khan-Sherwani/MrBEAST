@@ -1,0 +1,19 @@
+# nim-proxy (github.com/miztertea/nim-proxy, MIT): paces every NVIDIA NIM call to
+# 40 RPM per key, queues instead of failing, retries 429/5xx. Experiments reach NIM
+# only through it: http://localhost:8000/v1 with NIM_PROXY_API_KEY (see .env.example).
+# Start: `docker compose up -d`. First run: finish the wizard at http://localhost:8000.
+services:
+  nim-proxy:
+    image: ghcr.io/miztertea/nim-proxy:0.6.5  # pinned; bump deliberately
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"  # loopback only
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - nim-proxy-data:/data  # config.json (keys, users) + request history
+
+volumes:
+  nim-proxy-data:
