@@ -56,6 +56,14 @@ class WakeDecision(unittest.TestCase):
         self.assertEqual(keys, ["m2"])
         self.assertEqual(reasons, ["escalation: Blocked", "signal: experiment batch finished"])
 
+    def test_housekeeping_mail_never_wakes(self):
+        mail = [{"id": "h1", "type": "heartbeat", "subject": "alive"},
+                {"id": "s1", "type": "status", "subject": "50%"}]
+        self.assertEqual(orch.wake_reasons([], mail, [], None), ([], []))
+        self.assertTrue(orch.housekeeping_only(mail))
+        self.assertFalse(orch.housekeeping_only(mail + [{"id": "d1", "type": "worker_done"}]))
+        self.assertFalse(orch.housekeeping_only([]))
+
     def test_attention_wakes_once(self):
         obs = {"workers": [worker("d1", action=True, cats=["failure"]), worker("d2")], "ready": []}
         reasons, keys = orch.wake_reasons([], [], [], obs)

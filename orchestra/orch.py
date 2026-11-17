@@ -11,6 +11,7 @@ import argparse
 import fcntl
 import json
 import os
+import py_compile
 import re
 import shutil
 import signal
@@ -25,7 +26,8 @@ RT = ROOT / ".orchestra"
 ORCA = shutil.which("orca") or "/usr/local/bin/orca"
 FULL_CHECK_S = 20 * 60  # the mandatory 20-minute wake-up check
 TICK_S = 30  # mailbox waits are sliced so wake signals are seen within this
-WAKE_TYPES = "worker_done,escalation,question,decision_gate,merge_ready,handoff"
+BLOCKED_S = 3  # retry pace while real mail the orchestrator must ack sits ahead of housekeeping mail
+HOUSEKEEPING = ("heartbeat", "status")  # never wake anyone; the waker acks them
 SECTIONS = ("## Plan", "## Completed", "## Pending", "## Progress", "## Next on wake")
 ACTIVE_DISPATCH = {"pending", "dispatched"}
 BUSY_AGENT_STATES = {"working", "blocked", "waiting"}
@@ -79,7 +81,8 @@ def wake_reasons(reported, mail, signals, obs):
             reasons.append(text)
 
     for m in mail:
-        add(m["id"], f"{m.get('type')}: {(m.get('subject') or '')[:80]}")
+        if m.get("type") not in HOUSEKEEPING:
+            add(m["id"], f"{m.get('type')}: {(m.get('subject') or '')[:80]}")
     reasons += [f"signal: {s[:120]}" for s in signals]
     if obs:
         workers = obs.get("workers", [])
@@ -92,6 +95,10 @@ def wake_reasons(reported, mail, signals, obs):
         if ready and not any(w.get("dispatchStatus") in ACTIVE_DISPATCH for w in workers):
             add("ready:" + ",".join(ready), f"{len(ready)} ready task(s) and no active worker")
     return reasons, keys
+
+
+def housekeeping_only(batch):
+    return bool(batch) and all(m.get("type") in HOUSEKEEPING for m in batch)
 
 
 def should_auto_arm(st, agent_state, now):
@@ -235,13 +242,32 @@ def agent_state(pane_key):
     return None
 
 
-def peek_mail(st, wait_s):
-    args = ["orchestration", "check", "--run", st["run_id"], "--terminal", st["handle"],
-            "--peek", "--types", WAKE_TYPES]
+def mailbox(st):
+    return ["orchestration", "check", "--run", st["run_id"], "--terminal", st["handle"]]
+
+
+def peek_mail(st, wait_s, types=None):
+    """Unread mail without marking it read. A live `--wait` also stops Orca's own idle-terminal
+    nudge for the types it covers (all types when `types` is None)."""
+    args = mailbox(st) + ["--peek"] + (["--types", ",".join(types)] if types else [])
     if wait_s:
         args += ["--wait", "--timeout-ms", str(wait_s * 1000)]
     r = orca(*args, timeout=wait_s + 60)
     return bool(r.get("ok")), result(r).get("messages") or []
+
+
+def ack_housekeeping(st):
+    """Ack leading heartbeat/status-only batches. False when a batch holding real mail is ahead:
+    only the orchestrator may ack that one. Consuming without ack never marks mail read."""
+    for _ in range(20):
+        res = result(orca(*mailbox(st)))
+        batch = res.get("messages") or []
+        if not batch:
+            return True
+        if not housekeeping_only(batch):
+            return False
+        orca(*mailbox(st), "--ack", res["deliveryId"])
+    return False
 
 
 def observe(st):
@@ -344,6 +370,11 @@ def cmd_idle(a):
     problems = state_problems(text, md.stat().st_mtime if text is not None else 0, st.get("woken_at"))
     if problems:
         die(f"not idle; save state first ({md.relative_to(ROOT)}): " + "; ".join(problems))
+    unread = [m for m in peek_mail(st, 0)[1] if m.get("type") not in HOUSEKEEPING]
+    if unread:
+        die(f"not idle; {len(unread)} unread message(s): process them with `orca orchestration check "
+            "--json`, then ack with --ack <deliveryId>")
+    ack_housekeeping(st)
     update(a.id, lambda s: s.update(armed=True, auto_armed=False, armed_at=time.time()))
     print(f"{a.id} is idle. Waker pid {ensure_waker(a.id)} wakes you on worker events, signals and its "
           "20-minute check. End your turn now.")
@@ -381,8 +412,18 @@ def cmd_waker(a):
     p["pid"].write_text(str(os.getpid()))
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
     log(oid, f"waker {os.getpid()} started")
+    me = Path(__file__).resolve()
+    code_mtime = me.stat().st_mtime
     last_full = 0.0
     while True:
+        if me.stat().st_mtime != code_mtime:  # orch.py upgraded: re-exec unless the new code is broken
+            code_mtime = me.stat().st_mtime
+            try:
+                py_compile.compile(str(me), doraise=True)
+                log(oid, "orch.py changed: waker re-executes itself")
+                os.execv(sys.executable, [sys.executable, str(me), "waker", oid])
+            except py_compile.PyCompileError as e:
+                log(oid, f"orch.py changed but does not compile; keeping old code: {e.msg[:200]}")
         st = read_json(p["json"]) or {}
         if st.get("status") != "active":
             log(oid, f"status {st.get('status')}: waker exits")
@@ -397,17 +438,22 @@ def cmd_waker(a):
             if should_auto_arm(st, agent_state(st.get("pane_key")), time.time()):
                 st = update(oid, lambda s: s.update(armed=True, auto_armed=True))
                 log(oid, "auto-armed: idle for a full period without orch.py idle")
-        if not st.get("armed"):
-            time.sleep(TICK_S)
+        armed = st.get("armed")
+        # Armed: wait on every type, so Orca's own nudge never double-wakes. Busy: cover only housekeeping.
+        ok, mail = peek_mail(st, TICK_S, None if armed else HOUSEKEEPING)
+        if any(m.get("type") in HOUSEKEEPING for m in mail) and not ack_housekeeping(st):
+            time.sleep(BLOCKED_S)
+        if not armed:
+            if not ok:
+                time.sleep(TICK_S)
             continue
-        ok, mail = peek_mail(st, TICK_S)
         signals = take_signals(oid)
         reasons, keys = wake_reasons(st.get("reported", []), mail, signals, obs)
         if reasons and wake(oid, st, reasons, keys):
             continue
         if signals:
             send_signal(oid, signals)  # wake failed: keep them for the next tick
-        if reasons or mail or not ok:
+        if reasons or not ok or any(m.get("type") not in HOUSEKEEPING for m in mail):
             time.sleep(TICK_S)  # already-reported unread mail returns at once: don't spin
 
 
@@ -437,8 +483,8 @@ def cmd_resume(a):
     for x in st.get("assignments", [])[-12:]:
         print(f"  {x.get('dispatch_id')} {status.get(x.get('dispatch_id'), '?'):10} {x.get('tier'):11} "
               f"{x.get('sub') or ''} {x.get('title') or ''}")
-    _, mail = peek_mail(st, 0)
-    print(f"== unread wake-type mail: {len(mail)}. Process the whole batch with `orca orchestration check "
+    mail = [m for m in peek_mail(st, 0)[1] if m.get("type") not in HOUSEKEEPING]
+    print(f"== unread mail needing you: {len(mail)}. Process the whole batch with `orca orchestration check "
           "--json`, then ack it with --ack <deliveryId>.")
 
 
