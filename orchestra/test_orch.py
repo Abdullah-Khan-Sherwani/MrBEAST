@@ -29,6 +29,10 @@ class TierPolicy(unittest.TestCase):
         self.assertIn("not worker", orch.tier_error(TIERS, "sonnet-high", "worker"))
         self.assertIn("unknown tier", orch.tier_error(TIERS, "opus", "worker"))
 
+    def test_disabled_tier_is_refused(self):
+        tiers = {"x": {"agent": "codex", "roles": ["worker"], "disabled": "outage"}}
+        self.assertIn("disabled: outage", orch.tier_error(tiers, "x", "worker"))
+
 
 class StateBeforeIdle(unittest.TestCase):
     def test_missing_file(self):

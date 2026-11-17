@@ -1,14 +1,14 @@
 {
   "_doc": "Only place that maps tier -> Orca agent/model/effort. `roles` = who may be dispatched on it. Every model here was probed on 2026-11-17. Main itself runs Claude Opus (or Codex gpt-6.1-sol high); those never appear here.",
   "tiers": {
-    "haiku":       {"agent": "claude",   "model": "haiku",                         "roles": ["worker"], "use": "mechanical edits, renames, docs, simple scripts"},
-    "sonnet-low":  {"agent": "claude",   "model": "sonnet",        "effort": "low",    "roles": ["worker"], "use": "routine code with tests; code review"},
-    "sonnet":      {"agent": "claude",   "model": "sonnet",        "effort": "medium", "roles": ["worker"], "use": "tricky logic, debugging, integration"},
-    "terra-low":   {"agent": "codex",    "model": "gpt-6.1-terra", "effort": "low",    "roles": ["worker"], "use": "routine code with tests; code review"},
-    "terra":       {"agent": "codex",    "model": "gpt-6.1-terra", "effort": "medium", "roles": ["worker"], "use": "tricky logic, debugging, integration"},
-    "luna":        {"agent": "codex",    "model": "gpt-6-luna",    "effort": "medium", "roles": ["worker"], "use": "small focused edits, quick research"},
-    "deepseek":    {"agent": "opencode",                                           "roles": ["worker"], "use": "bulk or parallel routine work; model set in opencode.json"},
-    "sonnet-high": {"agent": "claude",   "model": "sonnet",        "effort": "high",   "roles": ["sub"],    "use": "sub-orchestrator (default)"},
-    "terra-high":  {"agent": "codex",    "model": "gpt-6.1-terra", "effort": "high",   "roles": ["sub"],    "use": "sub-orchestrator (OpenAI family)"}
+    "haiku": {"agent": "claude", "model": "haiku", "roles": ["worker"], "use": "mechanical edits, renames, docs, simple scripts"},
+    "sonnet-low": {"agent": "claude", "model": "sonnet", "effort": "low", "roles": ["worker"], "use": "routine code with tests; code review"},
+    "sonnet": {"agent": "claude", "model": "sonnet", "effort": "medium", "roles": ["worker"], "use": "tricky logic, debugging, integration"},
+    "terra-low": {"agent": "codex", "model": "gpt-6.1-terra", "effort": "low", "roles": ["worker"], "use": "routine code with tests; code review", "disabled": "Codex CLI fails at startup since 2026-11-17 20:30 (account/read: workspace routing discovery timed out); use a claude or deepseek tier"},
+    "terra": {"agent": "codex", "model": "gpt-6.1-terra", "effort": "medium", "roles": ["worker"], "use": "tricky logic, debugging, integration", "disabled": "Codex CLI fails at startup since 2026-11-17 20:30 (account/read: workspace routing discovery timed out); use a claude or deepseek tier"},
+    "luna": {"agent": "codex", "model": "gpt-6-luna", "effort": "medium", "roles": ["worker"], "use": "small focused edits, quick research", "disabled": "Codex CLI fails at startup since 2026-11-17 20:30 (account/read: workspace routing discovery timed out); use a claude or deepseek tier"},
+    "deepseek": {"agent": "opencode", "roles": ["worker"], "use": "bulk or parallel routine work; model set in opencode.json"},
+    "sonnet-high": {"agent": "claude", "model": "sonnet", "effort": "high", "roles": ["sub"], "use": "sub-orchestrator (default)"},
+    "terra-high": {"agent": "codex", "model": "gpt-6.1-terra", "effort": "high", "roles": ["sub"], "use": "sub-orchestrator (OpenAI family)", "disabled": "Codex CLI fails at startup since 2026-11-17 20:30 (account/read: workspace routing discovery timed out); use a claude or deepseek tier"}
   }
 }

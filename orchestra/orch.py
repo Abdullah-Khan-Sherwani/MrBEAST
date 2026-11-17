@@ -57,6 +57,8 @@ def tier_error(tiers, name, role):
         return f"unknown tier {name!r}; run `orch.py tiers`"
     if role not in tier["roles"]:
         return f"tier {name!r} is for {'/'.join(tier['roles'])}, not {role}"
+    if tier.get("disabled"):
+        return f"tier {name!r} is disabled: {tier['disabled']}"
     return None
 
 
@@ -518,7 +520,7 @@ def cmd_status(a):
 def cmd_tiers(a):
     for name, t in json.loads((HERE / "tiers.json").read_text())["tiers"].items():
         print(f"{name:12} {'/'.join(t['roles']):6} {t['agent']:8} {t.get('model', '(opencode.json)'):15} "
-              f"{t.get('effort', '-'):6} {t['use']}")
+              f"{t.get('effort', '-'):6} {'DISABLED ' if t.get('disabled') else ''}{t['use']}")
 
 
 def main(argv=None):
