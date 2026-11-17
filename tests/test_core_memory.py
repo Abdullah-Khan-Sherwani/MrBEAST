@@ -66,3 +66,31 @@ def test_json_round_trip_keeps_versions_and_status():
     assert (
         back.get("r1").provenance == ("r4",) and back.get("r2").status == "quarantined"
     )
+
+
+def test_hash_ignores_insertion_order():
+    a, b = MemoryStore(), MemoryStore()
+    for r in (rec("r1"), rec("r2")):
+        a.put(r)
+    for r in (rec("r2"), rec("r1")):
+        b.put(r)
+    assert a.snapshot_hash() == b.snapshot_hash()
+
+
+def test_get_rejects_bad_versions():
+    s = store()
+    for v in (0, -1):
+        with pytest.raises(ValueError):
+            s.get("r1", v)
+    with pytest.raises(IndexError):
+        s.get("r1", 2)
+    with pytest.raises(KeyError):
+        s.get("nope")
+
+
+def test_dependents_terminate_on_cycles():
+    s = MemoryStore()
+    s.put(rec("r1", provenance=("r2",)))
+    s.put(rec("r2", provenance=("r1",)))
+    s.put(rec("r3", provenance=("r3",)))
+    assert s.dependents("r1") == ["r2"] and s.dependents("r3") == []

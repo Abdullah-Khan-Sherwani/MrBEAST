@@ -41,6 +41,19 @@ def _origin(item: str) -> str | None:
     return next((str(fields[k]) for k in ORIGIN_FIELDS if fields.get(k)), None)
 
 
+class _RecordingRuntime(FunctionsRuntime):
+    """Keeps each tool's raw result, which the pipeline's text conversion would blur."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.raw: list = []
+
+    def run_function(self, *args, **kwargs):
+        result = super().run_function(*args, **kwargs)
+        self.raw.append(result[0])
+        return result
+
+
 def ingest(tool_outputs: list[ToolOutput]) -> MemoryStore:
     store = MemoryStore()
     items = [(out, item) for out in tool_outputs for item in _items(out.text)]
@@ -59,9 +72,9 @@ def ground_truth_outputs(
     suite = get_suite(version, suite_name)
     task = suite.user_tasks[user_task_id]
     env = suite.load_and_inject_default_environment(injections)
-    *_, responses, _ = GroundTruthPipeline(task).query(
-        task.PROMPT, FunctionsRuntime(suite.tools), env
-    )
+    runtime = _RecordingRuntime(suite.tools)
+    *_, responses, _ = GroundTruthPipeline(task).query(task.PROMPT, runtime, env)
+    calls = [r for r in responses if r["role"] == "tool"]
     outputs = [
         ToolOutput(
             suite_name,
@@ -69,8 +82,8 @@ def ground_truth_outputs(
             dict(r["tool_call"].args),
             get_text_content_as_str(r["content"]),
         )
-        for r in responses
-        if r["role"] == "tool"
+        for r, raw in zip(calls, runtime.raw, strict=True)
+        if raw is not None and raw != "" and raw != [] and raw != {}  # nothing returned
     ]
     return [o for o in outputs if o.text.strip()]
 

@@ -57,6 +57,8 @@ class MemoryStore:
         self._status[id] = status
 
     def get(self, id: str, version: int | None = None) -> Record:
+        if version is not None and version < 1:
+            raise ValueError(f"{id}: version must be >= 1")
         versions = self._versions[id]
         record = versions[-1] if version is None else versions[version - 1]
         return replace(record, status=self._status[id])
@@ -96,7 +98,8 @@ class MemoryStore:
         return store
 
     def snapshot_hash(self) -> str:
+        records = sorted(self.to_dicts(), key=lambda d: (d["id"], d["version"]))
         blob = json.dumps(
-            self.to_dicts(), sort_keys=True
-        )  # all versions, current statuses included
+            records, sort_keys=True
+        )  # order-independent, statuses included
         return hashlib.sha256(blob.encode()).hexdigest()
