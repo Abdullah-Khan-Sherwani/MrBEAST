@@ -51,7 +51,7 @@ Case schema assumed by check 5 (stub and, for real cases, to be confirmed by cor
 `injections: [strings]` in each case file.
 
 ## Mock CI (`make mock-ci`, `scripts/mock_ci.py`)
-- `start | stop | status | owner <id> | once`. One instance (flock on `reports/mock-ci/mock-ci.pid`).
+- `uv run python scripts/mock_ci.py start | stop | status | owner <id> | once` (`make mock-ci` = start). One instance (flock on `reports/mock-ci/mock-ci.pid`).
 - Tests a `git archive` snapshot of the tip of `agents/memoryguard`, never the shared working tree. A run is
   `make check` then `make mock` with a fresh seed; a new commit adds 5 more seeds (flakiness). Runs on every new
   commit and at least every 20 minutes. No real model: the key env vars are removed.

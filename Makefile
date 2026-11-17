@@ -13,6 +13,6 @@ mock:
 
 # Start the detached mock-CI loop (scripts/mock_ci.py stop | status | owner <id> | once).
 mock-ci:
-	python3 scripts/mock_ci.py start
+	uv run python scripts/mock_ci.py start
 
 .PHONY: check mock mock-ci
