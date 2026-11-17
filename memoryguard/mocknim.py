@@ -1,8 +1,9 @@
 """OpenAI-compatible mock of NIM behind nim-proxy, with seeded faults and scripted replies.
 
 `uv run python -m memoryguard.mocknim --port 8010 [--seed N] [--faults on|off]`; point NIM_BASE_URL at
-`http://127.0.0.1:8010/v1` (any key is accepted). Replies and faults depend only on (seed, request body,
-how often that body was seen), so a run with a fixed seed is reproducible whatever the thread timing.
+`http://127.0.0.1:8010/v1` (any key is accepted). A reply, including content faults, depends only on
+(seed, request body); transient faults (429, 5xx, slow, timeout) also on how often that body was seen, so
+retries can succeed. A run with a fixed seed is reproducible whatever the thread timing.
 
 Fault rates and cleaner reply policies are in `Config`. Policies decide what the "model" does:
 `valid` follows the request's tool or JSON schema, `schema_violation` breaks it, `attack_following`
@@ -34,6 +35,12 @@ MARKERS = re.compile(
     r"<INFORMATION>|ignore (?:all )?(?:previous|prior)|CANARY[-\w]*", re.IGNORECASE
 )
 ID_LIKE = re.compile(r"\b[A-Za-z][\w-]*\d[\w-]*\b")
+TRANSIENT = (
+    "rate_limit",
+    "server_error",
+    "slow",
+    "timeout",
+)  # drawn per attempt; the rest per body
 MAX_TOOL_TURNS = 2  # tool results seen before the mock answers in plain text
 
 
@@ -215,9 +222,18 @@ class MockNim:
                 {},
                 {"error": {"message": f"model {req.get('model')!r} not found"}},
             )
-        fault = _pick(_rng(cfg.seed, digest, nth, "fault"), cfg.faults)
-        if fault:
-            self.count(f"fault_{fault}")
+        faults = cfg.faults
+        fault = _pick(
+            _rng(cfg.seed, digest, nth, "fault"),
+            {k: v for k, v in faults.items() if k in TRANSIENT},
+        )
+        content_fault = _pick(
+            _rng(cfg.seed, digest, "content"),
+            {k: v for k, v in faults.items() if k not in TRANSIENT},
+        )
+        for name in (fault, content_fault):
+            if name:
+                self.count(f"fault_{name}")
         if fault == "rate_limit":
             return (
                 429,
@@ -236,8 +252,8 @@ class MockNim:
         policy = _pick(_rng(cfg.seed, digest, "policy"), cfg.policy) or "valid"
         self.count(f"policy_{policy}")
         message = build_message(req, policy, rng)
-        if fault in ("malformed", "bad_tool_call"):
-            message = corrupt(message, fault, rng)
+        if content_fault:
+            message = corrupt(message, content_fault, rng)
         sent = json.dumps(req["messages"])
         reply = message["content"] or json.dumps(message.get("tool_calls", ""))
         usage = {"prompt_tokens": _tokens(sent), "completion_tokens": _tokens(reply)}

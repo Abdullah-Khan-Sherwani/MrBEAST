@@ -204,3 +204,11 @@ def test_stats_count_requests(mock):
 
     url = str(mock.base_url).rstrip("/")[: -len("/v1")] + "/_stats"
     assert json.load(urllib.request.urlopen(url))["chat"] == 2
+
+
+def test_content_faults_depend_on_the_body_not_the_attempt():
+    server, client = serve(faults={"malformed": 0.5}, policy={"valid": 1}, seed=4)
+    seen = {ask(client, f"rec-{i}").choices[0].message.content for i in range(8)}
+    again = {ask(client, f"rec-{i}").choices[0].message.content for i in range(8)}
+    assert seen == again and len(seen) > 1
+    server.shutdown()
