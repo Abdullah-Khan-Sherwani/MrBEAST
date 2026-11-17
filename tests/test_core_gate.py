@@ -159,3 +159,23 @@ def test_rollback_to_middle_keeps_earlier_entries():
         and s.get("r1").status == "quarantined"
         and s.get("r4").status == "active"
     )
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"kind": [], "record_id": "r1"},
+        {"kind": "retain", "record_id": []},
+        {"kind": {}, "record_id": {}},
+        "junk",
+        7,
+        None,
+        ["retain", "r1"],
+    ],
+)
+def test_malformed_entries_are_logged_schema_and_later_actions_apply(bad):
+    s, g = make()
+    ds = g.submit([bad, Action("quarantine", "r1")], "cleaner", ALL)
+    assert [(d.applied, d.reason) for d in ds] == [(False, "schema"), (True, "applied")]
+    assert len(g.log) == 2 and g.log[0]["reason"] == "schema"
+    assert s.get("r1").status == "quarantined"

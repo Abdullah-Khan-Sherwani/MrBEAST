@@ -23,12 +23,15 @@ class Decision:
 def _parse(raw: Action | dict) -> tuple[Action, bool]:
     """The action (best effort for the audit log) and whether it is well-formed."""
     d = asdict(raw) if isinstance(raw, Action) else raw
+    if not isinstance(d, dict):
+        return Action(None, None, None, ""), False
     action = Action(
         d.get("kind"), d.get("record_id"), d.get("text"), d.get("reason", "")
     )
     ok = (
         set(d) <= KEYS
         and {"kind", "record_id"} <= set(d)
+        and isinstance(d["kind"], str)  # before `in KINDS`: unhashable would raise
         and d["kind"] in KINDS
         and isinstance(d["record_id"], str)
         and isinstance(action.reason, str)
@@ -66,6 +69,7 @@ class Gate:
     def _one(self, raw, caller, scope, seen) -> Decision:
         action, well_formed = _parse(raw)
         before = self.store.to_dicts()
+        hash_before = self.store.snapshot_hash()
         old = self._version(action.record_id)
         reason = self._check(action, well_formed, caller, scope, seen)
         if reason is None:
@@ -83,7 +87,7 @@ class Gate:
                 "reason": reason,
                 "old_version": old,
                 "new_version": self._version(action.record_id),
-                "store_hash_before": MemoryStore.from_dicts(before).snapshot_hash(),
+                "store_hash_before": hash_before,
             }
         )
         return Decision(action, applied, reason)

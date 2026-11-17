@@ -100,8 +100,6 @@ def test_failure_signals_the_owner_once_per_sha(ci):
     commit(ci.repo_path, "BROKEN_MOCK")
     mock_ci.step(ci, state)
     assert "make mock SEED=" in ci.signals()[-1]
-        ": make mock SEED=" + ci.signals()[-1].rsplit("=", 1)[1]
-    )
     assert len(ci.signals()) == 2
 
 
