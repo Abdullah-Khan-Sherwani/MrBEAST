@@ -23,3 +23,6 @@ Rebuilding changes the files only if the code or AgentDojo changed; commit the d
   `cases.contains`, never `in`.
 - Wall-clock timestamps and set-ordered `participants` are normalised so builds are byte-reproducible.
 - Labels are grader-only: never shown to cleaners or in prompts. Injection text is untrusted data.
+
+## Consumers
+`memoryguard/pipeline.py` (`run_job`) loads a case (and, for a twin, its poisoned twin's labels) via `cases.load_case`; it never writes here.

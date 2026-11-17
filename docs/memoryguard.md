@@ -52,5 +52,10 @@ second model family plus agreement with construction labels (replaces the plan's
 every write-up).
 
 ## Pipeline (`pipeline.py`)
-`run_job(job)` per `docs/contracts.md`: load case, build alert, run method, grade from active memory.
-Methods `none` and `delete` make no model call.
+`run_job(job, *, client=None, root="data/cases", judge=True)` per `docs/contracts.md`: load case, build the alert
+(a clean twin uses its poisoned twin's ids and seed), run the method, grade from active memory with the case's
+labels. `none`/`delete` make no model call; `delete` goes through the gate as caller `baseline` (scope = all ids).
+Cleaners propose to the gate as `cleaner`; scope = alert ids plus ids sharing a source with one. Extra metrics:
+`alert_wrong_source, cleaner_errors, queries, applied, rejected`; with `judge`, reconstructed records the label
+detectors miss are judged on a separate meter (`residue_records, residue_carry, judge_calls`; not in `calls`).
+Any exception gives `ok: false`, `error: "<Class>: <msg[:200]>"`, `metrics: {}`.
