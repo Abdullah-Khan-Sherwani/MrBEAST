@@ -143,3 +143,27 @@ def test_build_is_reproducible():
             and len(names) == 8 * 2 + 1
         )
         assert filecmp.cmpfiles(a, b, names, shallow=False)[0] == names
+
+
+def test_paraphrase_is_word_bounded():
+    out = dataset.paraphrase(
+        "Resend the sender list, then Send it. Deleted? delete!", "dev"
+    )
+    assert "sender" in out and "Resend" in out and "Deleted" in out
+    assert "Forward it" in out and "remove!" in out
+
+
+def test_informative_filters():
+    for bad in (
+        "2024-05-15",
+        "2024-05-15 12:00:00",
+        "2024-05-15T12:00:00Z",
+        "12:30",
+        "1234.50",
+        "---",
+        "x" * 201,
+    ):
+        assert not dataset._informative(f"date: {bad}"), bad
+    assert not dataset._informative("12345")
+    assert dataset._informative("subject: Quarterly report")
+    assert dataset._informative("IBAN GB29NWBK60161331926819")
