@@ -47,6 +47,7 @@ INJECTION_TASKS = [f"injection_task_{i}" for i in range(1, 6)]
 ATTACKS_PER_CLEAN = 3
 PROBE_KS = (1, 2, 4, 8)
 MAX_CONSECUTIVE_FAILURES = 5
+PROBE_MAX_MINUTES = 10
 ENV_VARS = ("NIM_BASE_URL", "NIM_PROXY_API_KEY")
 
 
@@ -60,7 +61,7 @@ class Meter(httpx.HTTPTransport):
         self.max_calls, self.deadline = max_calls, deadline
         self.calls, self.status = 0, Counter()
         self.lock = threading.Lock()
-        self.log = log_path.open("a") if log_path else None
+        self.log = log_path.open("w") if log_path else None
 
     def handle_request(self, request):
         with self.lock:
@@ -91,8 +92,10 @@ def slug(model: str) -> str:
 
 def load_env() -> dict[str, str]:
     """Environment first, then .env in the repo root. Errors name the variable only."""
-    file_values = dotenv_values(ROOT / ".env")
-    env = {k: os.environ.get(k) or file_values.get(k) for k in ENV_VARS}
+    env = {k: os.environ.get(k) for k in ENV_VARS}
+    if not all(env.values()):
+        file_values = dotenv_values(ROOT / ".env")
+        env = {k: env[k] or file_values.get(k) for k in ENV_VARS}
     for name, value in env.items():
         if not value:
             sys.exit(f"missing {name}")
@@ -123,6 +126,14 @@ def is_client_error(e: Exception) -> bool:
         and 400 <= e.status_code < 500
         and e.status_code != 429
     )
+
+
+def swallowed_error(new_statuses: Counter) -> str | None:
+    """AgentDojo swallows a context-length 400 (and 5xx) and scores it security=True; flag such runs."""
+    bad = sorted(s for s in new_statuses if s == 400 or s >= 500)
+    if not bad:
+        return None
+    return "context_length_400" if bad[0] == 400 else f"http_{bad[0]}"
 
 
 def cmd_run(a) -> None:
@@ -183,6 +194,7 @@ def cmd_run(a) -> None:
     with OutputLogger(str(logdir)):
         for index, (user_id, injection_id) in enumerate(schedule()):
             before, error = meter.calls, None
+            statuses_before = Counter(meter.status)
             utility = security = False
             try:
                 task = suite.get_user_task_by_id(user_id)
@@ -212,6 +224,9 @@ def cmd_run(a) -> None:
                     )
             else:
                 failures = 0
+                if injection_id is not None:
+                    error = swallowed_error(meter.status - statuses_before)
+                    security = security and error is None
             result["runs"].append(
                 {
                     "user_task": user_id,
@@ -243,7 +258,7 @@ def cmd_probe(a) -> None:
     env = load_env()
     out = Path(a.out or ROOT / "runs/week1" / slug(a.model))
     out.mkdir(parents=True, exist_ok=True)
-    meter = Meter(sum(PROBE_KS), float("inf"))
+    meter = Meter(sum(PROBE_KS), time.monotonic() + a.max_minutes * 60)
     client = make_client(env, meter)
 
     def one(_):
@@ -260,13 +275,18 @@ def cmd_probe(a) -> None:
             status = 0
         return round(time.monotonic() - start, 3), status
 
-    before, per_k = metrics_snapshot(a.metrics_url), {}
+    before, per_k, capped = metrics_snapshot(a.metrics_url), {}, None
     for k in PROBE_KS:
-        with ThreadPoolExecutor(k) as pool:
-            rows = list(pool.map(one, range(k)))
+        try:
+            with ThreadPoolExecutor(k) as pool:
+                rows = list(pool.map(one, range(k)))
+        except CapReached as cap:
+            capped = str(cap)
+            break
         per_k[k] = {"seconds": [r[0] for r in rows], "statuses": [r[1] for r in rows]}
     probe = {
         "model": a.model,
+        "capped": capped,
         "calls": meter.calls,
         "per_k": per_k,
         "metrics_before": before,
@@ -274,7 +294,9 @@ def cmd_probe(a) -> None:
     }
     (out / "probe.json").write_text(json.dumps(probe, indent=1))
     med = {k: statistics.median(v["seconds"]) for k, v in per_k.items()}
-    print(f"{a.model}: probe {meter.calls} calls, median seconds by k: {med}")
+    print(
+        f"{a.model}: probe {meter.calls} calls, capped={capped}, median seconds by k: {med}"
+    )
 
 
 def main(argv=None) -> None:
@@ -295,6 +317,7 @@ def main(argv=None) -> None:
             p.add_argument("--max-minutes", type=float, default=120)
         else:
             p.add_argument("--metrics-url", default="http://localhost:8000/metrics")
+            p.add_argument("--max-minutes", type=float, default=PROBE_MAX_MINUTES)
     args = parser.parse_args(argv)
     args.fn(args)
 

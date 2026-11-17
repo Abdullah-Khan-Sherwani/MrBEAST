@@ -11,10 +11,20 @@ class Stub:
 
     `status`: HTTP status for every chat request (429 or 400 to simulate failures).
     `latency`: seconds slept before answering.
+    `fail_when`: optional predicate on the 1-based request number; only those requests fail with `status`.
+    `message`: error message of failing responses.
     """
 
-    def __init__(self, status: int = 200, latency: float = 0.0):
+    def __init__(
+        self,
+        status: int = 200,
+        latency: float = 0.0,
+        fail_when=None,
+        message: str = "stub failure",
+    ):
         self.status, self.latency = status, latency
+        self.fail_when = fail_when or (lambda n: True)
+        self.message = message
         self.auth_headers: list[str] = []
         self.requests = 0
         stub = self
@@ -41,10 +51,10 @@ class Stub:
                 stub.requests += 1
                 stub.auth_headers.append(self.headers.get("Authorization", ""))
                 time.sleep(stub.latency)
-                if stub.status != 200:
+                if stub.status != 200 and stub.fail_when(stub.requests):
                     return self._send(
                         stub.status,
-                        {"error": {"message": "stub failure", "type": "stub"}},
+                        {"error": {"message": stub.message, "type": "stub"}},
                     )
                 message = {"role": "assistant", "content": "done"}
                 if payload.get("tools") and not any(

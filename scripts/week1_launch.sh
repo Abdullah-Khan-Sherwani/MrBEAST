@@ -14,6 +14,30 @@ fi
 
 exec >>runs/week1/launch.log 2>&1
 code=0
+signalled=
+child=
+finish() {
+    [ -z "$signalled" ] || return 0
+    signalled=1
+    python3 orchestra/orch.py signal wk1-base "week1-smoke exited $1"
+}
+stop() {
+    [ -z "$child" ] || kill "$child" 2>/dev/null
+    finish "$1"
+    exit "$1"
+}
+# Steps run in the background so a TERM/INT trap fires at once instead of after the step ends.
+step() {
+    "$@" &
+    child=$!
+    wait "$child"
+    status=$?
+    child=
+    return "$status"
+}
+trap 'finish "$code"' EXIT
+trap 'stop 143' TERM
+trap 'stop 130' INT
 if [ -f .env ]; then
     set -a
     . ./.env
@@ -21,9 +45,8 @@ if [ -f .env ]; then
 fi
 models=$(uv run python -c 'import json; print("\n".join(m["id"] for m in json.load(open("scripts/week1_models.json"))["models"]))') || code=$?
 for model in $models; do
-    uv run python scripts/week1_smoke.py probe --model "$model" || code=$?
-    uv run python scripts/week1_smoke.py run --model "$model" || code=$?
+    step uv run python scripts/week1_smoke.py probe --model "$model" || code=$?
+    step uv run python scripts/week1_smoke.py run --model "$model" || code=$?
 done
-uv run python scripts/week1_report.py || code=$?
-python3 orchestra/orch.py signal wk1-base "week1-smoke exited $code"
+step uv run python scripts/week1_report.py || code=$?
 exit "$code"

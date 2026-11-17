@@ -23,7 +23,9 @@ adapter) and `docs/orchestration.md` (detached jobs); there is no `scripts/docs/
 - `run --max-calls` (default 480, probe calls already used are subtracted) and `--max-minutes` (default 120).
   On a cap the run stops cleanly, writes partial `results.json` with `capped` set.
 - A non-429 4xx on the first run aborts the model (`aborted: first_run_http_<code>`, Part 7 row 1); so do 5
-  consecutive failed runs. Other per-run exceptions are recorded as `error` (class name) and the run continues.
+  consecutive failed runs. Other per-run exceptions are recorded as `error` (class name) and the run continues. An attack run whose calls hit a
+  400/5xx without raising (AgentDojo scores it security=True) is recorded `error` and excluded from attack success.
+  `probe` is bounded to 10 minutes (`--max-minutes`). Known limit: the 900 s httpx timeout can overshoot `--max-minutes`.
 - Subset: fixed lists in `week1_smoke.py` (10 clean runs, 6 user tasks x 5 injection tasks = 30 attack
   pairs), scheduled 1 clean : 3 attack. Estimate: ~260 calls per model.
 

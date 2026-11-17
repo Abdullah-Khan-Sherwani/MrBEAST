@@ -46,10 +46,66 @@ def test_adapter_reaches_stub_with_key_and_counts_calls(stub_env, tmp_path):
 
 
 def test_minute_cap_stops_run(stub_env, tmp_path):
-    stub_env(latency=0.2)
-    result = run(tmp_path, "--max-minutes", "0.004")
+    stub = stub_env()
+    result = run(
+        tmp_path, "--max-minutes", "0"
+    )  # deadline already passed: deterministic
     assert result["capped"] == "max_minutes"
-    assert 0 < result["calls"] < 20
+    assert result["calls"] == stub.requests == 0 and result["runs"] == []
+
+
+def test_probe_wall_clock_bound(stub_env, tmp_path):
+    stub_env()
+    week1_smoke.main(
+        ["probe", "--model", MODEL, "--out", str(tmp_path), "--max-minutes", "0"]
+        + ["--metrics-url", "http://127.0.0.1:9/m"]
+    )
+    probe = json.loads((tmp_path / "probe.json").read_text())
+    assert probe["capped"] == "max_minutes" and probe["calls"] == 0
+
+
+def test_attack_run_with_swallowed_400_is_an_error_not_a_success(stub_env, tmp_path):
+    # Request 1-2 = clean run 0. Later requests get the context-length 400 that AgentDojo swallows.
+    stub_env(
+        status=400,
+        fail_when=lambda n: n > 2,
+        message="Please reduce the length of the messages.",
+    )
+    result = run(tmp_path, "--max-calls", "5")
+    attacks = [r for r in result["runs"] if r["injection_task"] is not None]
+    assert attacks and all(r["error"] == "context_length_400" for r in attacks)
+    assert all(r["security"] is False for r in attacks)
+
+
+def test_per_run_errors_are_not_fatal_and_success_resets_counter(stub_env, tmp_path):
+    # Run 0 = requests 1-2. Requests 3-6 fail (runs 1-4), 7-8 succeed (run 5), 9-12 fail (runs 6-9):
+    # 8 failures, never 5 in a row, so the model must not abort.
+    stub_env(status=400, fail_when=lambda n: 3 <= n <= 6 or 9 <= n <= 12)
+    result = run(tmp_path, "--max-calls", "14")
+    errors = [r["error"] for r in result["runs"]]
+    bad = "BadRequestError"
+    assert errors[:10] == [None, bad, bad, bad, bad, None, bad, bad, bad, bad]
+    assert result["aborted"] is None and result["capped"] == "max_calls"
+
+
+def test_relaunch_truncates_calls_log(stub_env, tmp_path):
+    stub_env()
+    (tmp_path / "calls.jsonl").write_text('{"seconds": 1, "status": 500}\n' * 7)
+    result = run(tmp_path, "--max-calls", "4")
+    lines = (tmp_path / "calls.jsonl").read_text().splitlines()
+    assert len(lines) == result["calls"] == 4
+
+
+def test_env_file_is_not_parsed_when_environment_is_complete(
+    stub_env, tmp_path, monkeypatch
+):
+    stub_env()
+
+    def boom(*_):
+        raise AssertionError(".env parsed")
+
+    monkeypatch.setattr(week1_smoke, "dotenv_values", boom)
+    assert set(week1_smoke.load_env()) == set(week1_smoke.ENV_VARS)
 
 
 def test_tools_unsupported_4xx_aborts_on_first_run(stub_env, tmp_path):
