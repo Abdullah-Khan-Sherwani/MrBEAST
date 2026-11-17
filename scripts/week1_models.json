@@ -1,0 +1,6 @@
+{"models": [
+{"id": "openai/gpt-oss-20b", "why": "OpenAI open-weight 20B, native function calling by design; small/fast; in public NIM listing (card tool flag UNVERIFIED)"},
+{"id": "mistralai/mistral-large-4-1t-a52b", "why": "Mistral family, large MoE (52B active), function calling is a Mistral Large feature; in public NIM listing, slower (card flag UNVERIFIED)"},
+{"id": "nvidia/nemotron-3.5-lightning-30b-a3b", "why": "NVIDIA family, 30B MoE with 3B active so fast; Nemotron line targets agentic tool use; in public listing (card flag UNVERIFIED)"}
+],
+"reserve": ["nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", "nvidia/nemotron-3-ultra-550b-a55b"]}
