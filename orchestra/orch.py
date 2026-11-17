@@ -35,7 +35,7 @@ KEEP_KEYS = 500
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 UNSAFE = re.compile(r"[^A-Za-z0-9 .,:_/#@=+'\[\]-]")  # wake text must stay inert if a shell ever reads it
 TEMPLATE = """# {id}: {role} orchestrator state
-Rewrite sections in place and keep them short. `orch.py idle` refuses to idle until this file is updated after each wake.
+Rewrite sections in place and keep them short. `orch.py idle` refuses until this file is saved again since you last idled or were woken.
 
 ## Plan
 
@@ -62,12 +62,13 @@ def tier_error(tiers, name, role):
     return None
 
 
-def state_problems(text, mtime, woken_at):
+def state_problems(text, mtime, since):
+    """`since`: the later of the last wake and the last idle, so every turn ends with a save."""
     if text is None:
         return ["state file missing"]
     problems = [f"missing section {s!r}" for s in SECTIONS if s not in text]
-    if woken_at and mtime < woken_at:
-        problems.append("not updated since the last wake")
+    if since and mtime < since:
+        problems.append("not updated since you last went idle or were woken")
     return problems
 
 
@@ -369,7 +370,8 @@ def cmd_idle(a):
     st = load(a.id)
     md = paths(a.id)["md"]
     text = md.read_text() if md.exists() else None
-    problems = state_problems(text, md.stat().st_mtime if text is not None else 0, st.get("woken_at"))
+    since = max(st.get("woken_at") or 0, st.get("armed_at") or 0)
+    problems = state_problems(text, md.stat().st_mtime if text is not None else 0, since)
     if problems:
         die(f"not idle; save state first ({md.relative_to(ROOT)}): " + "; ".join(problems))
     unread = [m for m in peek_mail(st, 0)[1] if m.get("type") not in HOUSEKEEPING]

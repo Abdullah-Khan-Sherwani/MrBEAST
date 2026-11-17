@@ -43,7 +43,8 @@ class StateBeforeIdle(unittest.TestCase):
         self.assertEqual(len(problems), 3)
 
     def test_must_be_saved_after_last_wake(self):
-        self.assertEqual(orch.state_problems(FULL_STATE, 100, 200), ["not updated since the last wake"])
+        self.assertEqual(orch.state_problems(FULL_STATE, 100, 200),
+                         ["not updated since you last went idle or were woken"])
         self.assertEqual(orch.state_problems(FULL_STATE, 300, 200), [])
         self.assertEqual(orch.state_problems(FULL_STATE, 5, None), [])
 

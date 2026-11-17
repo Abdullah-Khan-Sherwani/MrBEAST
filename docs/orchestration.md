@@ -23,7 +23,7 @@ a sub-orchestrator costs a whole extra agent context. Orca allows nesting depth 
 - `orch register <id> --role main|sub [--parent P --task T --dispatch D]`: once per session; binds or creates the Run, starts the waker.
 - `orch dispatch <id> --tier T [--sub SUB_ID] --title X (--spec-file F | --spec S)`: starts a supervised worker
   (or sub-orchestrator), enforces the tier policy and records the assignment. Retry: `--task T --retry-of D`.
-- `orch idle <id>`: refuses until the state file has all sections and was saved after the last wake; then arms the waker.
+- `orch idle <id>`: refuses until the state file has all sections and was saved since you last idled or were woken; then arms the waker.
 - `orch resume <id>`: state + wake reasons + assignment status + unread mail count.
 - `orch signal <id> <reason>`: wake an orchestrator from any script or job. `orch done <id>`: scope finished. `orch status`: overview.
 
