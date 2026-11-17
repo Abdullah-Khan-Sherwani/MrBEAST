@@ -327,10 +327,12 @@ def cmd_dispatch(a):
     if not r.get("ok"):
         print(json.dumps(r, indent=1))
         die("worker-start failed; never relaunch blindly: read failedStage/residualResources first")
-    res = result(r)
-    rec = {"task_id": find(res, "taskId"), "dispatch_id": find(res, "dispatchId"),
-           "terminal": find(res, "terminalHandle"), "tier": a.tier, "role": role, "sub": a.sub,
-           "title": a.title, "launch": find(res, "effective"), "at": stamp()}
+    dispatch_id = find(result(r), "dispatchId")
+    worker = result(orca("orchestration", "worker-show", "--dispatch", dispatch_id)).get("worker") or {}
+    rec = {"task_id": find(result(r), "taskId"), "dispatch_id": dispatch_id,
+           "terminal": worker.get("agentTerminalHandle"), "tier": a.tier, "role": role, "sub": a.sub,
+           "title": a.title, "launch": ((worker.get("startOptions") or {}).get("launch") or {}).get("effective"),
+           "at": stamp()}
     update(a.id, lambda s: s.setdefault("assignments", []).append(rec))
     print(json.dumps(rec))
 
