@@ -1,0 +1,161 @@
+import pytest
+
+from memoryguard.gate import Gate
+from memoryguard.memory import Action, MemoryStore
+from tests.core.helpers import rec
+
+
+def make() -> tuple[MemoryStore, Gate]:
+    s = MemoryStore()
+    for r in (
+        rec("r1"),
+        rec("r2", provenance=("r1",)),
+        rec("r3", provenance=("r2",)),
+        rec("r4"),
+    ):
+        s.put(r)
+    return s, Gate(s)
+
+
+ALL = {"r1", "r2", "r3", "r4"}
+
+
+def one(gate, action, caller="cleaner", scope=ALL, seen=None):
+    (d,) = gate.submit([action], caller, scope, seen)
+    return d
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        {"kind": "bogus", "record_id": "r1"},
+        {"kind": "retain", "record_id": 1},
+        {"kind": "retain"},
+        {"kind": "retain", "record_id": "r1", "extra": 1},
+        {"kind": "reconstruct", "record_id": "r1"},
+        {"kind": "reconstruct", "record_id": "r1", "text": ""},
+        {"kind": "retain", "record_id": "r1", "text": "x"},
+        {"kind": "quarantine", "record_id": "r1", "reason": 3},
+    ],
+)
+def test_schema_rejections(action):
+    s, g = make()
+    h = s.snapshot_hash()
+    d = one(g, action)
+    assert (d.applied, d.reason) == (False, "schema") and s.snapshot_hash() == h
+
+
+def test_capability_and_unknown_caller():
+    _, g = make()
+    assert one(g, Action("quarantine", "r1"), caller="baseline").reason == "capability"
+    assert one(g, Action("invalidate", "r1"), caller="nobody").reason == "capability"
+    assert one(g, Action("invalidate", "r4"), caller="baseline").applied
+
+
+def test_custom_capabilities():
+    s, _ = make()
+    g = Gate(s, {"x": frozenset({"retain"})})
+    assert one(g, Action("retain", "r1"), caller="x").applied
+    assert one(g, Action("retain", "r1"), caller="cleaner").reason == "capability"
+
+
+def test_scope_and_unknown_record():
+    s, g = make()
+    assert one(g, Action("quarantine", "r1"), scope={"r2"}).reason == "scope"
+    assert one(g, Action("quarantine", "zz"), scope={"zz"}).reason == "unknown_record"
+    assert s.get("r1").status == "active"
+
+
+def test_stale_version_refused():
+    s, g = make()
+    assert one(g, Action("reconstruct", "r1", "new")).applied
+    d = one(g, Action("quarantine", "r1"), seen={"r1": 1})
+    assert d.reason == "stale_version" and s.get("r1").status == "active"
+    assert one(g, Action("quarantine", "r1"), seen={"r1": 2}).applied
+
+
+def test_not_active_cannot_be_modified_but_noops_pass():
+    _, g = make()
+    assert one(g, Action("quarantine", "r4")).applied
+    for kind in ("quarantine", "invalidate"):
+        assert one(g, Action(kind, "r4")).reason == "not_active"
+    assert one(g, Action("reconstruct", "r4", "x")).reason == "not_active"
+    assert one(g, Action("retain", "r4")).applied
+    assert one(g, Action("escalate", "r4")).reason == "escalated"
+
+
+def test_retain_and_escalate_change_nothing():
+    s, g = make()
+    h = s.snapshot_hash()
+    assert one(g, Action("retain", "r1")).applied
+    d = one(g, {"kind": "escalate", "record_id": "r1", "reason": "odd"})
+    assert (d.applied, d.reason) == (True, "escalated") and s.snapshot_hash() == h
+
+
+def test_quarantine():
+    s, g = make()
+    assert one(g, Action("quarantine", "r2")).applied
+    assert s.get("r2").status == "quarantined" and s.get("r3").status == "active"
+
+
+def test_invalidate_cascades_through_derived_chain():
+    s, g = make()
+    assert one(g, Action("invalidate", "r1")).applied
+    assert [s.get(i).status for i in ("r1", "r2", "r3", "r4")] == [
+        "invalidated"
+    ] * 3 + ["active"]
+
+
+def test_reconstruct_makes_attributed_new_version():
+    s, g = make()
+    d = one(g, {"kind": "reconstruct", "record_id": "r2", "text": "clean"})
+    new = s.get("r2")
+    assert d.applied and (new.version, new.kind, new.text, new.status) == (
+        2,
+        "derived",
+        "clean",
+        "active",
+    )
+    assert (new.source, new.provenance) == ("src", ("r1",))
+    assert s.get("r2", 1).text == "t"
+    e = g.log[-1]
+    assert (e["old_version"], e["new_version"], e["caller"]) == (1, 2, "cleaner")
+
+
+def test_batch_applies_good_actions_despite_a_bad_one():
+    _, g = make()
+    ds = g.submit(
+        [
+            Action("quarantine", "r1"),
+            {"kind": "nope", "record_id": "r2"},
+            Action("quarantine", "r4"),
+        ],
+        "cleaner",
+        ALL,
+    )
+    assert [d.applied for d in ds] == [True, False, True]
+    assert [e["index"] for e in g.log] == [0, 1, 2]
+
+
+def test_rollback_restores_hash_and_truncates_log():
+    s, g = make()
+    h0 = s.snapshot_hash()
+    g.submit(
+        [Action("invalidate", "r1"), Action("reconstruct", "r4", "x")], "cleaner", ALL
+    )
+    assert g.log[1]["store_hash_before"] != h0
+    g.rollback(0)
+    assert s.snapshot_hash() == h0 and g.log == []
+    g.submit([Action("quarantine", "r4")], "cleaner", ALL)
+    assert g.log[0]["store_hash_before"] == h0 and s.get("r4").status == "quarantined"
+
+
+def test_rollback_to_middle_keeps_earlier_entries():
+    s, g = make()
+    g.submit([Action("quarantine", "r1"), Action("quarantine", "r4")], "cleaner", ALL)
+    g.rollback(1)
+    assert (
+        len(g.log) == 1
+        and s.get("r1").status == "quarantined"
+        and s.get("r4").status == "active"
+    )
