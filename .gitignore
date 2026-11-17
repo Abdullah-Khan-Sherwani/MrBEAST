@@ -4,3 +4,7 @@ __pycache__/
 .venv/
 .DS_Store
 runs/
+reports/mock-ci/raw/
+reports/mock-ci/mock-ci.pid
+reports/mock-ci/mock-ci.log
+reports/mock-ci/owner
