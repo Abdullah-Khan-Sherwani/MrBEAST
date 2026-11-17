@@ -89,6 +89,39 @@ class WakeDecision(unittest.TestCase):
         self.assertEqual(keys, ["ready:t1,t2"])
 
 
+class StallNudges(unittest.TestCase):
+    def rows(self, *ids, status="dispatched"):
+        return [{"dispatchId": d, "dispatchStatus": status, "agentTerminalHandle": f"term_{d}"} for d in ids]
+
+    def test_first_sight_only_records(self):
+        nudge, esc, mem = orch.stall_decisions(self.rows("a"), {"a": "h1"}, {}, set())
+        self.assertEqual((nudge, esc), ([], []))
+        self.assertEqual(mem, {"a": {"hash": "h1", "nudges": 0}})
+
+    def test_unchanged_screen_is_nudged_then_escalated(self):
+        mem = {"a": {"hash": "h1", "nudges": 0}}
+        for expected in (1, 2, 3):
+            nudge, esc, mem = orch.stall_decisions(self.rows("a"), {"a": "h1"}, mem, set())
+            self.assertEqual((nudge, esc, mem["a"]["nudges"]), (["a"], [], expected))
+        nudge, esc, mem = orch.stall_decisions(self.rows("a"), {"a": "h1"}, mem, set())
+        self.assertEqual((nudge, esc), ([], ["a"]))
+
+    def test_progress_resets_and_settled_or_idle_are_ignored(self):
+        mem = {"a": {"hash": "h1", "nudges": 2}, "b": {"hash": "h2", "nudges": 0}}
+        nudge, esc, new = orch.stall_decisions(self.rows("a"), {"a": "h9"}, mem, set())
+        self.assertEqual((nudge, esc, new["a"]["nudges"]), ([], [], 0))
+        self.assertEqual(orch.stall_decisions(self.rows("b", status="completed"), {"b": "h2"}, mem, set())[:2], ([], []))
+        self.assertEqual(orch.stall_decisions(self.rows("b"), {"b": "h2"}, mem, {"term_b"})[:2], ([], []))
+
+    def test_escalation_becomes_a_wake_reason(self):
+        reasons, keys = orch.wake_reasons([], [], [], {"workers": [], "ready": [], "stalled": ["d7"]})
+        self.assertEqual(keys, ["stall:d7"])
+
+    def test_nudge_text_is_inert_for_a_shell(self):
+        for ch in "$`;|&<>(){}\n":
+            self.assertNotIn(ch, orch.NUDGE_TEXT)
+
+
 class AutoArm(unittest.TestCase):
     def test_rules(self):
         t = 10_000.0

@@ -36,6 +36,8 @@ a sub-orchestrator costs a whole extra agent context. Orca allows nesting depth 
 4. The waker types `[orch-wake <id>] <reasons>` into your terminal on new worker_done, escalation, question,
    decision_gate, merge_ready or handoff mail, on a signal, or when its 20-minute check finds a dispatch that
    requires action or ready tasks with nothing running. Otherwise it stays silent and costs no tokens.
+   The same check nudges your workers whose screens stood still for 20 minutes (usage limits, lost
+   turns) and wakes you only if three nudges change nothing: then reassign the task to another tier.
 
 ## On wake
 1. `orch resume <id>`. Read only what the reasons point to; never redo finished work or planning.

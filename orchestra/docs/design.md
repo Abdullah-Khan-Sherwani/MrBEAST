@@ -18,6 +18,11 @@
   attention requires action plus ready tasks with no active worker. Keys are remembered, so one event
   never wakes twice and unread but already-reported mail never re-wakes. `idle` refuses while real mail is unread.
 - When `orch.py` changes on disk, a waker re-executes itself if the new file compiles.
+- Stalled workers: at each full check the waker hashes the terminal text of every unsettled dispatch in
+  its Run. Text unchanged for a whole period earns a typed `[orch-nudge]` (continue, or report if done);
+  a worker stopped by a usage limit therefore resumes on its own once the limit resets. After
+  `STALL_NUDGES` nudges that changed nothing, the orchestrator is woken to reassign. Orchestrators that
+  idled on purpose (armed, not auto-armed) are never nudged.
 - Wake: `orca terminal send --terminal <handle> --text "[orch-wake <id>] …" --enter`, only when Orca reports
   a live agent there; then `armed=false` until the orchestrator runs `idle` again.
 

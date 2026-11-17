@@ -9,6 +9,7 @@ orchestrator's terminal; no LLM runs while waiting. See orchestra/docs/design.md
 """
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 import py_compile
@@ -32,6 +33,10 @@ SECTIONS = ("## Plan", "## Completed", "## Pending", "## Progress", "## Next on 
 ACTIVE_DISPATCH = {"pending", "dispatched"}
 BUSY_AGENT_STATES = {"working", "blocked", "waiting"}
 KEEP_KEYS = 500
+STALL_NUDGES = 3  # nudges with no visible change at all before the orchestrator is asked to reassign
+NUDGE_TEXT = ("[orch-nudge] Your dispatched task shows no progress for 20 minutes and you have not sent "
+              "worker_done. If a usage or rate limit stopped you and it has reset, continue from where you "
+              "left off. If you are finished, send worker_done now. If you are blocked, send an escalation.")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 UNSAFE = re.compile(r"[^A-Za-z0-9 .,:_/#@=+'\[\]-]")  # wake text must stay inert if a shell ever reads it
 TEMPLATE = """# {id}: {role} orchestrator state
@@ -94,10 +99,33 @@ def wake_reasons(reported, mail, signals, obs):
             if att.get("requiresAction"):
                 cats = ",".join(att.get("categories", []))
                 add(f"attn:{w.get('dispatchId')}:{cats}", f"dispatch {w.get('dispatchId')} needs action ({cats})")
+        for d in obs.get("stalled", []):
+            add(f"stall:{d}", f"dispatch {d} made no progress after {STALL_NUDGES} nudges; reassign it")
         ready = sorted(t["id"] for t in obs.get("ready", []))
         if ready and not any(w.get("dispatchStatus") in ACTIVE_DISPATCH for w in workers):
             add("ready:" + ",".join(ready), f"{len(ready)} ready task(s) and no active worker")
     return reasons, keys
+
+
+def stall_decisions(rows, tails, memory, idle_handles):
+    """Per unsettled dispatch, compare its terminal text with the previous full check.
+    Returns (nudge, escalate, memory'): unchanged text earns a nudge, and after STALL_NUDGES nudges
+    that changed nothing, an escalation. Deliberately idle orchestrators are never nudged."""
+    nudge, escalate, new = [], [], {}
+    for w in rows:
+        d, h = w.get("dispatchId"), tails.get(w.get("dispatchId"))
+        if w.get("dispatchStatus") not in ACTIVE_DISPATCH or h is None or w.get("agentTerminalHandle") in idle_handles:
+            continue
+        prev = memory.get(d) or {}
+        n = prev.get("nudges", 0) if prev.get("hash") == h else 0
+        if prev.get("hash") == h:
+            if n < STALL_NUDGES:
+                nudge.append(d)
+                n += 1
+            else:
+                escalate.append(d)
+        new[d] = {"hash": h, "nudges": n}
+    return nudge, escalate, new
 
 
 def housekeeping_only(batch):
@@ -273,6 +301,34 @@ def ack_housekeeping(st):
     return False
 
 
+def tail_hash(handle):
+    r = orca("terminal", "read", "--terminal", handle)
+    lines = (result(r).get("terminal") or {}).get("tail")
+    if not r.get("ok") or lines is None:
+        return None
+    text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", "\n".join(lines))
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def deliberately_idle_handles():
+    states = [read_json(p) or {} for p in (RT / "state").glob("*.json")]
+    return {s.get("handle") for s in states if s.get("armed") and not s.get("auto_armed")}
+
+
+def nudge_stalled(oid, st, workers):
+    """Nudge workers whose terminal text stood still for a whole period; return the ones to escalate."""
+    live = [w for w in workers if w.get("dispatchStatus") in ACTIVE_DISPATCH and w.get("agentTerminalHandle")]
+    tails = {w["dispatchId"]: tail_hash(w["agentTerminalHandle"]) for w in live}
+    nudge, escalate, memory = stall_decisions(live, tails, st.get("stall") or {}, deliberately_idle_handles())
+    handles = {w["dispatchId"]: w["agentTerminalHandle"] for w in live}
+    for d in nudge:
+        if terminal_has_agent(handles[d]):
+            r = orca("terminal", "send", "--terminal", handles[d], "--text", NUDGE_TEXT, "--enter")
+            log(oid, f"nudged stalled {d}: {'ok' if r.get('ok') else r.get('error')}")
+    update(oid, lambda s: s.update(stall=memory))
+    return escalate
+
+
 def observe(st):
     w = orca("orchestration", "worker-list", "--run", st["run_id"], "--limit", "100")
     t = orca("orchestration", "task-list", "--run", st["run_id"], "--ready", "--brief")
@@ -444,6 +500,7 @@ def cmd_waker(a):
                 log(oid, "terminal or agent gone: waker exits (main: Orca automation revives; sub: parent retries)")
                 return
             obs = observe(st)
+            obs["stalled"] = nudge_stalled(oid, st, obs["workers"])
             if should_auto_arm(st, agent_state(st.get("pane_key")), time.time()):
                 st = update(oid, lambda s: s.update(armed=True, auto_armed=True))
                 log(oid, "auto-armed: idle for a full period without orch.py idle")
