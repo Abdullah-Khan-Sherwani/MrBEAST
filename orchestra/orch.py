@@ -385,14 +385,19 @@ def cmd_idle(a):
 
 
 def wake(oid, st, reasons, keys):
+    """Returns "sent", "busy" (already awake: disarmed, nothing typed) or "failed"."""
     if not terminal_has_agent(st["handle"]):
         log(oid, "wake skipped: no live agent in the orchestrator terminal")
-        return False
+        return "failed"
+    if agent_state(st.get("pane_key")) in BUSY_AGENT_STATES:  # e.g. woken by the user; idle refuses unread mail
+        update(oid, lambda s: s.update(armed=False))
+        log(oid, "orchestrator already active: disarmed without typing a wake")
+        return "busy"
     r = orca("terminal", "send", "--terminal", st["handle"], "--text",
              wake_text(oid, reasons, st.get("auto_armed")), "--enter")
     if not r.get("ok"):
         log(oid, f"wake send failed: {r.get('error')}")
-        return False
+        return "failed"
     t = time.time()
 
     def mark(s):
@@ -401,7 +406,7 @@ def wake(oid, st, reasons, keys):
 
     update(oid, mark)
     log(oid, "woke: " + " | ".join(reasons))
-    return True
+    return "sent"
 
 
 def cmd_waker(a):
@@ -453,10 +458,13 @@ def cmd_waker(a):
             continue
         signals = take_signals(oid)
         reasons, keys = wake_reasons(st.get("reported", []), mail, signals, obs)
-        if reasons and wake(oid, st, reasons, keys):
+        outcome = wake(oid, st, reasons, keys) if reasons else None
+        if outcome == "sent":
             continue
         if signals:
-            send_signal(oid, signals)  # wake failed: keep them for the next tick
+            send_signal(oid, signals)  # not delivered: keep them for the next wake
+        if outcome == "busy":
+            continue
         if reasons or not ok or any(m.get("type") not in HOUSEKEEPING for m in mail):
             time.sleep(TICK_S)  # already-reported unread mail returns at once: don't spin
 
