@@ -44,6 +44,8 @@ a sub-orchestrator costs a whole extra agent context. Orca allows nesting depth 
    pass it up (`orca orchestration send --type escalation`) only when it is outside it.
    worker_done → Verification below, then reuse the terminal for an immediate follow-up
    (`orca orchestration worker-start --task <T> --terminal <H>`) or `orca orchestration worker-release --dispatch <D>`.
+   To steer a running sub: `orca orchestration send --to dispatch:<D> --subject … --body …`, then
+   `orch signal <sub> "mail from <you>"` so its waker wakes it.
 3. Dispatch the next ready wave, if any.
 4. Rewrite the state file, `orch idle <id>`, end the turn. Scope complete and verified: a sub sends one
    worker_done to its parent with the IDs from its preamble, then `orch done <id>`; main runs
