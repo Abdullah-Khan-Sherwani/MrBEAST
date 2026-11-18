@@ -1,6 +1,6 @@
 #!/bin/sh
 # Detached Week 1 launcher: probe then run for each model in week1_models.json, one model at a time
-# (they share one proxy key and its 40 RPM pace). Logs to runs/week1/launch.log, then signals wk1-base.
+# (they share one proxy key and its 40 RPM pace). Logs to runs/week1/launch.log, then signals $ORCH_SIGNAL_TARGET (default main).
 # Returns immediately; never waits for the job. Real NIM calls: start it once, from the orchestrator.
 ROOT=$(cd "$(dirname "$0")/.." && pwd) || exit 1
 cd "$ROOT" || exit 1
@@ -19,7 +19,7 @@ child=
 finish() {
     [ -z "$signalled" ] || return 0
     signalled=1
-    python3 orchestra/orch.py signal wk1-base "week1-smoke exited $1"
+    python3 orchestra/orch.py signal "${ORCH_SIGNAL_TARGET:-main}" "week1-smoke exited $1"
 }
 stop() {
     [ -z "$child" ] || kill "$child" 2>/dev/null

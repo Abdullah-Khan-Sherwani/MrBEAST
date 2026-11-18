@@ -54,6 +54,23 @@ def test_normal_exit_signals_once_with_real_code(launcher):
     assert [s.endswith("week1-smoke exited 3") for s in signals(tmp)] == [True]
 
 
+def test_signal_target_defaults_to_main(launcher, monkeypatch):
+    start, tmp = launcher
+    monkeypatch.delenv("ORCH_SIGNAL_TARGET", raising=False)
+    assert start(STUB_EXIT="0").wait(timeout=20) == 0
+    assert [s.endswith("signal main week1-smoke exited 0") for s in signals(tmp)] == [
+        True
+    ]
+
+
+def test_signal_target_from_env(launcher):
+    start, tmp = launcher
+    assert start(STUB_EXIT="0", ORCH_SIGNAL_TARGET="wk2-base").wait(timeout=20) == 0
+    assert [
+        s.endswith("signal wk2-base week1-smoke exited 0") for s in signals(tmp)
+    ] == [True]
+
+
 @pytest.mark.parametrize(("sig", "code"), [(signal.SIGTERM, 143), (signal.SIGINT, 130)])
 def test_killed_job_signals_exactly_once(launcher, sig, code):
     start, tmp = launcher
