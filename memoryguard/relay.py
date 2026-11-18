@@ -7,6 +7,7 @@ sooner), otherwise exponential back-off with jitter. `X-Nim-Proxy-Deadline-Ms` t
 still wait. When the deadline passes the caller gets a 504; a client timeout above it never fires first.
 """
 
+import email.utils
 import hashlib
 import itertools
 import json
@@ -21,6 +22,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 RETRY_STATUS = {408, 425, 429}
+
+
+def parse_retry_after(header):
+    """Seconds from a Retry-After value (number or HTTP date), or None."""
+    if header.replace(".", "", 1).isdigit():
+        return float(header)
+    try:
+        when = email.utils.parsedate_to_datetime(header)
+    except (TypeError, ValueError):
+        return None
+    return max(0.0, when.timestamp() - time.time())
 
 
 class Server(ThreadingHTTPServer):
@@ -77,10 +89,7 @@ class Relay:
             except urllib.error.HTTPError as e:
                 if e.code not in RETRY_STATUS and e.code < 500:
                     return e.code, e.read()
-                header = e.headers.get("Retry-After", "")
-                retry_after = (
-                    float(header) if header.replace(".", "", 1).isdigit() else None
-                )
+                retry_after = parse_retry_after(e.headers.get("Retry-After", ""))
                 self.count(f"retry_{e.code}")
             except OSError:  # URLError, timeouts and resets
                 self.count("retry_connection")

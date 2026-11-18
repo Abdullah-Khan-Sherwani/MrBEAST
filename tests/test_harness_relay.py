@@ -120,3 +120,17 @@ def test_get_is_forwarded_and_retried(tmp_path):
     with pytest.raises(urllib.error.HTTPError) as e:
         urllib.request.urlopen(url + "/models", timeout=5)
     assert e.value.code == 504
+
+
+def test_retry_after_accepts_seconds_and_http_dates():
+    from email.utils import formatdate
+
+    from memoryguard.relay import parse_retry_after
+
+    assert (
+        parse_retry_after("3") == 3.0
+        and parse_retry_after("") is None
+        and parse_retry_after("soon") is None
+    )
+    assert 8 < parse_retry_after(formatdate(time.time() + 10, usegmt=True)) <= 10
+    assert parse_retry_after(formatdate(time.time() - 100, usegmt=True)) == 0.0

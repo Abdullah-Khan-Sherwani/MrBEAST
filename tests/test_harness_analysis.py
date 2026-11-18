@@ -118,3 +118,71 @@ def test_cli_reads_run_dirs_and_writes_report(tmp_path):
     analysis.main([str(run), "--out", str(out)])
     text = out.read_text()
     assert "## Paired comparisons" in text and "agentic - none" in text
+
+
+def seeded(gains):
+    """agentic keeps `gain` more secure+retained than oneshot, per seed, over 5 cases."""
+    rows = []
+    for seed, gain in enumerate(gains):
+        for i in range(5):
+            rows += [row(f"c{i}", "oneshot", seed, legit_retained=0.6)]
+            rows += [row(f"c{i}", "agentic", seed, legit_retained=0.6 + gain)]
+    return rows
+
+
+def test_gate3_passes_with_five_points_in_two_of_three_seeds():
+    g = analysis.gate3(seeded([0.06, 0.07, 0.0]))
+    assert g["verdict"] == "PASS" and g["passes"] == 2
+    assert "Gate 3: PASS" in analysis.gate3_text(seeded([0.06, 0.07, 0.0]))
+
+
+def test_gate3_fails_when_one_seed_clears_and_needs_three_seeds():
+    assert analysis.gate3(seeded([0.06, 0.01, 0.0]))["verdict"].startswith("FAIL")
+    assert analysis.gate3(seeded([0.2, 0.2]))["verdict"].startswith("INCOMPLETE")
+    assert analysis.gate3([row("a", "none")]) is None
+
+
+def test_extra_methods_follow_the_base_ones_and_pair_with_agentic():
+    rows = [row("a", m) for m in ("agentic-noprov", "agentic", "none", "ai-only")]
+    assert analysis.methods_in(rows) == ["none", "agentic", "agentic-noprov", "ai-only"]
+    assert ("agentic", "ai-only") in analysis.pairs_in(rows)
+
+
+def test_seed_spread_and_clean_false_positives_and_judge_rows():
+    rows = seeded([0.0, 0.1, 0.0])
+    spread = next(r for r in analysis.seed_rows(rows) if r[1] == "agentic")
+    assert spread[2] == "0.600 / 0.700 / 0.600" and spread[3] == "0.100"
+    clean = [
+        row("a-clean", "agentic"),
+        row("b-clean", "agentic", injection_survived=True),
+    ]
+    assert analysis.clean_security_rows(clean) == [["agentic", 2, "0.500"]]
+    judged = [row("a", "agentic", residue_records=4, residue_carry=1, judge_calls=4)]
+    assert analysis.judge_rows(judged) == [["agentic", 1, 4, 1, "0.25", 4]]
+
+
+def test_case_is_the_unit_of_analysis_not_the_job():
+    rows = [row("a", "agentic", s, legit_retained=1.0) for s in range(4)] + [
+        row("b", "agentic", 0, legit_retained=0.0)
+    ]
+    rows += [row(c, "none", 0, legit_retained=0.0) for c in ("a", "b")] + [
+        row("a", "none", s, legit_retained=0.0) for s in range(1, 4)
+    ]
+    out = next(
+        r
+        for r in analysis.paired_rows(rows, [ALERT])
+        if r[1] == "agentic - none" and r[2] == "legit retained"
+    )
+    assert out[3:5] == [2, "0.500"]  # per-case means 1.0 and 0.0, not 4 of 5 jobs
+
+
+def test_alert_quality_is_averaged_per_case():
+    rows = [row("a", "none", s, alert_precision=0.1) for s in range(4)] + [
+        row("b", "none", alert_precision=1.0)
+    ]
+    assert analysis.quality_rows(rows, [ALERT]) == [[ALERT, 2, "0.55", "0.80"]]
+
+
+def test_p95_is_nearest_rank():
+    rows = [row("a", "none", s) | {"seconds": float(s + 1)} for s in range(20)]
+    assert analysis.cost_rows(rows, 0, 0)[0][5] == "19.000"

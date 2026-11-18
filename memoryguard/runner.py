@@ -11,6 +11,7 @@ between mock and production. Prints one JSON summary line at the end.
 """
 
 import argparse
+import fcntl
 import importlib
 import itertools
 import json
@@ -78,6 +79,11 @@ def execute(run_job, job):
 def run(jobs, run_job, results_path, parallel=1, retry_failed=False):
     """Run the jobs that have no result yet; -> (done, skipped, failed)."""
     Path(results_path).parent.mkdir(parents=True, exist_ok=True)
+    lock = open(Path(results_path).with_name("run.lock"), "w")  # noqa: SIM115  held until this run ends
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        sys.exit("another runner is working on this run id")
     have = read_results(results_path)
     todo = [
         j
@@ -95,6 +101,7 @@ def run(jobs, run_job, results_path, parallel=1, retry_failed=False):
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
         os.close(fd)
+        lock.close()
     return done, len(jobs) - len(todo), failed
 
 
@@ -145,7 +152,9 @@ def main(argv=None):
         cache = a.cache_dir or Path(a.runs_dir) / "cache"
         relay = Relay(os.environ["NIM_BASE_URL"], cache, a.deadline_s, a.backoff_s)
         os.environ["NIM_BASE_URL"] = relay.start()
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    signal.signal(
+        signal.SIGTERM, lambda *_: os._exit(143)
+    )  # results are one atomic line each, so nothing is lost
     jobs = json.loads(Path(a.jobs).read_text())
     path = Path(a.runs_dir) / a.run_id / "results.jsonl"
     done, skipped, failed = run(jobs, load(a.run_job), path, a.parallel, a.retry_failed)

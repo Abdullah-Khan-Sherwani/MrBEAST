@@ -7,6 +7,8 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 from memoryguard import runner
 
 HERE = Path(__file__).parent
@@ -107,3 +109,32 @@ def test_kill_and_resume_loses_and_duplicates_nothing(tmp_path):
     assert done["skipped"] >= 10 and done["jobs"] == len(jobs)
     keys = [runner.key(r["job"]) for r in lines(out)]
     assert len(keys) == len(set(keys)) == len(jobs)
+
+
+def test_a_second_runner_on_the_same_run_id_is_refused(tmp_path):
+    import fcntl
+
+    from harness_jobs import echo
+
+    out = tmp_path / "r.jsonl"
+    with open(tmp_path / "run.lock", "w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        with pytest.raises(SystemExit, match="another runner"):
+            runner.run(jobs_for("a"), echo, out)
+
+
+def test_sigterm_stops_at_once_even_with_jobs_in_flight(tmp_path):
+    jobs = jobs_for(*[f"c{i}" for i in range(6)])
+    (tmp_path / "jobs.json").write_text(json.dumps(jobs))
+    cmd = [sys.executable, "-m", "memoryguard.runner", "run", "--run-id", "r", "--runs-dir", str(tmp_path),
+           "--jobs", str(tmp_path / "jobs.json"), "--run-job", "harness_jobs:slow", "--parallel", "2"]  # fmt: skip
+    env = {k: v for k, v in os.environ.items() if k != "NIM_BASE_URL"} | {
+        "PYTHONPATH": str(HERE)
+    }
+    proc = subprocess.Popen(cmd, env=env)
+    out = tmp_path / "r" / "results.jsonl"
+    while not out.exists() or not out.read_text():
+        time.sleep(0.05)
+    start = time.monotonic()
+    proc.terminate()
+    assert proc.wait(timeout=10) == 143 and time.monotonic() - start < 2
