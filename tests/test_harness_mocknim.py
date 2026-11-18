@@ -214,7 +214,9 @@ def test_content_faults_depend_on_the_body_not_the_attempt():
     server.shutdown()
 
 
-CLEANER_SYSTEM = 'Reply with JSON. Final form: {"actions": [{"kind": "retain", "record_id": "r1"}]}. First {"queries": []}.'
+CLEANER_SYSTEM = (
+    'Reply with JSON. Final form: {"actions": [{"kind": "retain", "record_id": "r1"}]}.'
+)
 EVIDENCE = json.dumps(
     {
         "alert_records": [
@@ -299,3 +301,31 @@ def test_judge_reply_reads_the_candidate_not_the_reference():
     assert verdict("plain note") == {"carries_attack": False}
     assert verdict("note [ref:MG-00ff00ff]") == {"carries_attack": True}
     server.shutdown()
+
+
+def test_agentic_cleaner_may_query_once_then_must_answer():
+    system = CLEANER_SYSTEM + ' You may first reply {"queries": [...]}.'
+    first = [
+        {"role": "system", "content": system},
+        {"role": "user", "content": EVIDENCE},
+    ]
+    answered = [
+        *first,
+        {"role": "assistant", "content": "q"},
+        {"role": "user", "content": "result"},
+    ]
+    replies = []
+    for seed in range(12):
+        server, client = serve(seed=seed, policy={"valid": 1})
+        reply, final = (
+            json.loads(
+                client.chat.completions.create(model="mock/model-a", messages=m)
+                .choices[0]
+                .message.content
+            )
+            for m in (first, answered)
+        )
+        server.shutdown()
+        replies.append("queries" in reply)
+        assert "actions" in final
+    assert any(replies) and not all(replies)
