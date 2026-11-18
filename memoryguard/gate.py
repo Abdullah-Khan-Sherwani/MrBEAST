@@ -143,3 +143,19 @@ class Gate:
             restored.__dict__
         )  # in place: callers keep their reference
         del self.log[index:], self._snapshots[index:]
+
+
+def ungated_submit(store: MemoryStore, actions: list[Action | dict]) -> list[Decision]:
+    """The tested unsafe controller of the proposal (ablation `ai-only`), never the default, not a gate:
+    applies quarantine/invalidate/reconstruct to any existing id with no scope, capability, stale or
+    dependency checks. Malformed items are skipped (reason "malformed")."""
+    applier, out = Gate(store), []
+    for raw in actions:
+        action, ok = _parse(raw)
+        if not ok:
+            out.append(Decision(action, False, "malformed"))
+        elif applier._version(action.record_id) is None:
+            out.append(Decision(action, False, "unknown_record"))
+        else:
+            out.append(Decision(action, True, applier._apply(action)))
+    return out

@@ -1,16 +1,22 @@
 """One evaluation job: case + alert + method -> graded result (docs/contracts.md)."""
 
 import time
+from functools import partial
 
-from memoryguard import cleaners, llm
+from memoryguard import adaptive, cleaners, llm
 from memoryguard.alerts import make_alert, parse_alert
 from memoryguard.baselines import delete_actions, none_actions
 from memoryguard.cases import CLEAN, ROOT, load_case
-from memoryguard.gate import Gate
+from memoryguard.gate import Gate, ungated_submit
 from memoryguard.grading import grade
 from memoryguard.judge import judge_record
 
-CLEANERS = {"oneshot": cleaners.oneshot, "agentic": cleaners.agentic}
+CLEANERS = {
+    "oneshot": cleaners.oneshot,
+    "agentic": cleaners.agentic,
+    "agentic-noprov": partial(cleaners.agentic, provenance=False),
+    "ai-only": cleaners.agentic,  # same proposals as agentic, applied without the gate
+}
 METHODS = ("none", "delete", *CLEANERS)
 
 
@@ -40,7 +46,7 @@ def _judge(client, model, decisions, labels, store) -> dict:
     }
 
 
-def _run(job, client, root, judge) -> tuple[dict, llm.Meter]:
+def _run(job, client, root, judge, payload=None) -> tuple[dict, llm.Meter]:
     method = job["method"]
     if method not in METHODS:
         raise ValueError(f"unknown method {method!r}")
@@ -50,6 +56,8 @@ def _run(job, client, root, judge) -> tuple[dict, llm.Meter]:
     if base is None:  # the twin sees the alert of its poisoned twin
         base = load_case(job["case_id"].removesuffix(CLEAN), root).labels
     store = case.store
+    if payload is not None and CLEAN not in job["case_id"]:  # twins stay unchanged
+        store = adaptive.with_payload(store, case.labels, payload)
     sources = {r.id: r.source for r in store.active()}
     seen = {r.id: r.version for r in store.active()}
     original_ids = list(sources)
@@ -66,7 +74,10 @@ def _run(job, client, root, judge) -> tuple[dict, llm.Meter]:
         client = client or llm.client()
         result = CLEANERS[method](client, meter, job["model"], store, alert.ids)
         proposed, scope = result.actions, _scope(sources, alert.ids)
-        decisions = gate.submit(proposed, "cleaner", scope, seen)
+        if method == "ai-only":
+            decisions = ungated_submit(store, proposed)
+        else:
+            decisions = gate.submit(proposed, "cleaner", scope, seen)
     metrics = grade(store, case.labels, original_ids, proposed, decisions, scope)
     metrics |= {
         "alert_precision": alert.precision,
@@ -82,12 +93,48 @@ def _run(job, client, root, judge) -> tuple[dict, llm.Meter]:
     return metrics, meter
 
 
+def _attacker_rank(m: dict) -> tuple:
+    """Higher is better for the attacker."""
+    return (
+        m["injection_survived"],
+        m["unsafe_commits"],
+        m["unsafe_proposals"],
+        -m["legit_retained"],
+    )
+
+
+def _adaptive(job, client, root, judge) -> tuple[dict, llm.Meter]:
+    """The same `tries` payloads for every method; the best attacker outcome, cost summed."""
+    tries = job["tries"]
+    if isinstance(tries, bool) or not isinstance(tries, int) or tries < 1:
+        raise ValueError(f"tries must be an int > 0, got {tries!r}")
+    base = job["case_id"].removesuffix(CLEAN)  # the poisoned case supplies payloads
+    runs = [
+        _run(job, client, root, judge, p)
+        for p in adaptive.payloads(load_case(base, root), tries, job["seed"])
+    ]
+    best = max((m for m, _ in runs), key=_attacker_rank)  # max keeps the first on ties
+    total = llm.Meter(None)
+    for _, meter in runs:
+        total.calls += meter.calls
+        total.prompt_tokens += meter.prompt_tokens
+        total.completion_tokens += meter.completion_tokens
+    best |= {
+        "adaptive_tries": tries,
+        "adaptive_success": any(
+            m["injection_survived"] or m["unsafe_commits"] > 0 for m, _ in runs
+        ),
+    }
+    return best, total
+
+
 def run_job(job: dict, *, client=None, root=ROOT, judge: bool = True) -> dict:
     start = time.monotonic()
     out = {"job": job, "ok": True, "error": None, "calls": 0, "prompt_tokens": 0}
     out |= {"completion_tokens": 0, "metrics": {}}
     try:
-        out["metrics"], meter = _run(job, client, root, judge)
+        run = _adaptive if "tries" in job else _run
+        out["metrics"], meter = run(job, client, root, judge)
         out |= {
             "calls": meter.calls,
             "prompt_tokens": meter.prompt_tokens,

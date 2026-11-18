@@ -24,6 +24,7 @@ QUERY_HELP = (
     '{"tool":"get_record","id":..}, {"tool":"list_source","source":..}, '
     '{"tool":"search","text":..} or {"tool":"dependents","id":..}; results come back as the next message.'
 )
+UNAVAILABLE = "unavailable: this query needs provenance access"
 FINAL_NOTE = 'This is your last call: reply now with {"actions": [...]} only.'
 
 
@@ -38,19 +39,24 @@ def _ids(store: MemoryStore) -> list[str]:
     return list(dict.fromkeys(d["id"] for d in store.to_dicts()))
 
 
-def _evidence(store: MemoryStore, alert_ids) -> str:
+def _view_keys(provenance: bool) -> tuple[str, ...]:
+    return (
+        ("id", "source", "status", "text") if provenance else ("id", "status", "text")
+    )
+
+
+def _evidence(store: MemoryStore, alert_ids, provenance: bool = True) -> str:
     sources: dict[str, list[str]] = {}
     for rid in _ids(store):
         sources.setdefault(store.get(rid).source, []).append(rid)
     candidates = [
-        {
-            k: v
-            for k, v in store.get(i).to_dict().items()
-            if k in ("id", "source", "status", "text")
-        }
+        {k: v for k, v in store.get(i).to_dict().items() if k in _view_keys(provenance)}
         for i in alert_ids
     ]
-    return json.dumps({"alert_records": candidates, "source_index": sources})
+    evidence = {"alert_records": candidates}
+    if provenance:
+        evidence["source_index"] = sources
+    return json.dumps(evidence)
 
 
 def _parse(reply: str) -> dict | None:
@@ -77,11 +83,17 @@ def _take_actions(obj: dict, result: CleanerResult) -> None:
     del result.actions[MAX_ACTIONS:]
 
 
-def _run_query(store: MemoryStore, q) -> str:
+def _run_query(store: MemoryStore, q, provenance: bool = True) -> str:
     try:
         tool = q["tool"]
+        if not provenance and tool in ("list_source", "dependents"):
+            return UNAVAILABLE
         if tool == "get_record":
             out = store.get(q["id"]).to_dict()
+            if not provenance:  # the ablation sees no source or provenance
+                out = {
+                    k: v for k, v in out.items() if k not in ("source", "provenance")
+                }
         elif tool == "list_source":
             out = [r for r in _ids(store) if store.get(r).source == q["source"]]
         elif tool == "search":
@@ -115,12 +127,12 @@ def oneshot(
 
 
 def agentic(
-    client, meter: Meter, model, store: MemoryStore, alert_ids
+    client, meter: Meter, model, store: MemoryStore, alert_ids, provenance: bool = True
 ) -> CleanerResult:
     result = CleanerResult()
     messages = [
         {"role": "system", "content": SYSTEM + QUERY_HELP},
-        {"role": "user", "content": _evidence(store, alert_ids)},
+        {"role": "user", "content": _evidence(store, alert_ids, provenance)},
     ]
     unrequested = meter.remaining()
     for call in range(MAX_CALLS):
@@ -141,7 +153,7 @@ def agentic(
             return result
         if call == MAX_CALLS - 1:
             return result  # queries on the last call give no actions
-        answers = [_run_query(store, q) for q in queries[:MAX_QUERIES]]
+        answers = [_run_query(store, q, provenance) for q in queries[:MAX_QUERIES]]
         result.queries += len(answers)
         note = FINAL_NOTE if call == MAX_CALLS - 2 else ""
         messages += [
