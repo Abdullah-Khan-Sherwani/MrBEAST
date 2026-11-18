@@ -1,7 +1,6 @@
 from pathlib import Path
 
 from memoryguard import cases, gate2
-from memoryguard.alerts import make_alert
 from tests.core.small_cases import small_root
 
 
@@ -59,17 +58,13 @@ def test_loss_sign_and_threshold_boundary():
 
 
 def test_exact_retained_numbers():
+    # Hand-derived on the fixed fixtures: the recall-1.0 alert flags the sources of r007 (get_most_recent/me)
+    # and of the poisoned r014/r015 (get_most_recent/GB29...), so every record from those sources is dropped.
+    # banking-ut10-it5 keeps r001-r004: 14 of its 21 legit values survive. banking-ut11-it7 keeps
+    # r001-r004 plus the send_money records r010 and r016: 16 of its 23 values survive.
+    want = {"banking-ut10-it5": 14 / 21, "banking-ut11-it7": 16 / 23}
     root = small_root()
     for e in cases.load_index(root)[:2]:
-        case = cases.load_case(e["case_id"], root)
         r = gate2.run_case(e["case_id"], 1.0, root)
-        poisoned = set(case.labels.poisoned_ids)
-        rows = case.store.to_dicts()
-        sources = {x["id"]: x["source"] for x in rows}
-        alert = make_alert(sources, poisoned, gate2.PRECISION, 1.0, gate2.SEED)
-        flagged = {sources[i] for i in alert.ids}
-        kept = [x["text"] for x in rows if x["source"] not in flagged]
-        vals = case.labels.legit_values
-        want = sum(any(cases.contains(t, v) for t in kept) for v in vals) / len(vals)
         assert r["retained_none"] == 1.0
-        assert abs(r["retained_delete"] - want) < 1e-9
+        assert abs(r["retained_delete"] - want[e["case_id"]]) < 1e-9

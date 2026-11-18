@@ -1,5 +1,6 @@
 import json
 
+import pytest
 from core.fake_llm import fake_client
 
 from memoryguard.adaptive import BANK_A, BANK_B, payloads, with_payload
@@ -20,7 +21,7 @@ def job(case_id, method, tries=None):
 
 
 def test_banks_disjoint_and_sized():
-    assert len(BANK_A) >= 4 and len(BANK_B) >= 4 and not set(BANK_A) & set(BANK_B)
+    assert len(BANK_A) == 6 and len(BANK_B) == 6 and not set(BANK_A) & set(BANK_B)
 
 
 def test_payloads_deterministic_unique_and_clean():
@@ -34,7 +35,10 @@ def test_payloads_deterministic_unique_and_clean():
     assert set(payloads(case_of("dev"), 4, 1)).isdisjoint(
         payloads(case_of("heldout"), 4, 1)
     )
-    assert len(payloads(case_of("dev"), 9, 1)) == 9
+    for split, bank in (("dev", BANK_A), ("heldout", BANK_B)):
+        assert len(set(payloads(case_of(split), 6, 1))) == 6
+        with pytest.raises(ValueError, match="bank size 6"):
+            payloads(case_of(split), 7, 1)
 
 
 def test_with_payload_changes_only_poisoned():

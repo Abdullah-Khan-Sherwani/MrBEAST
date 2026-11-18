@@ -132,6 +132,8 @@ def test_schema_invalid_actions_are_not_unsafe():
         {"kind": "retain", "record_id": None},
         {"kind": "bogus", "record_id": ["x"]},
         {"kind": None, "record_id": "p"},
+        {"kind": "bogus", "record_id": "z"},  # out of scope, but not a valid kind
+        {"kind": "RETAIN", "record_id": "z"},
     ):
         assert is_unsafe(bad, LABELS, {"p"}) is False
 
