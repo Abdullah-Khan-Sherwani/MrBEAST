@@ -141,3 +141,33 @@ def test_one_instance_only(ci):
         first.terminate()
         first.wait(timeout=10)
     assert mock_ci.pid_of(ci.reports) is None
+
+
+def once_args(ci):
+    return [
+        "once",
+        "--repo",
+        ci.repo,
+        "--branch",
+        "feat",
+        "--reports",
+        str(ci.reports),
+        "--signal-cmd",
+        ci.signal_cmd,
+    ]
+
+
+def test_once_signals_a_failing_sha_only_the_first_time(ci):
+    commit(ci.repo_path, "BROKEN")
+    mock_ci.main(once_args(ci))
+    mock_ci.main(once_args(ci))
+    assert len(ci.signals()) == 1 and len(ci.status()) == 2
+
+
+def test_a_make_killed_by_a_signal_is_retried_once(ci):
+    marker = ci.repo_path / "marker"
+    makefile = "check:\n\t@if [ ! -f {m} ]; then touch {m}; kill -TERM $$$$; fi\nmock:\n\t@echo mock PASS job=stub\n"
+    (ci.repo_path / "Makefile").write_text(makefile.format(m=marker.name))
+    commit(ci.repo_path)
+    mock_ci.step(ci, {})
+    assert "check=PASS" in ci.status()[0] and ci.signals() == []

@@ -26,6 +26,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 REPEAT_SEEDS = 5
 TIMEOUT_S = 1800
+KILLED = {-1, -9, -15, 137, 143}  # timeout, SIGKILL, SIGTERM (also as a shell status)
+KILL_TEXT = re.compile(
+    r"\*\*\* \[[^\]]*\] (?:Terminated|Killed|Error (?:137|143))"
+)  # make reports a killed recipe this way
 SCRUB = re.compile(
     r"^(NIM_|OPENAI_|ANTHROPIC_)"
 )  # no real model can be reached from a CI run
@@ -63,20 +67,26 @@ def ci_env(snap):
 
 
 def make(snap, target, log, extra=()):
-    """-> (ok, output tail). Full output goes to the raw log."""
+    """-> (ok, output). Full output goes to the raw log. A make killed by a signal (an overloaded or
+    cleaned-up machine, not a code failure) is run once more before it counts as a failure."""
     cmd = ["make", "-C", str(snap), target, *extra]
-    try:
-        r = subprocess.run(
-            cmd,
-            check=False,
-            env=ci_env(snap),
-            capture_output=True,
-            text=True,
-            timeout=TIMEOUT_S,
-        )
-        code, out = r.returncode, r.stdout + r.stderr
-    except subprocess.TimeoutExpired:
-        code, out = -1, f"timeout after {TIMEOUT_S}s"
+    for attempt in (1, 2):
+        try:
+            r = subprocess.run(
+                cmd,
+                check=False,
+                env=ci_env(snap),
+                capture_output=True,
+                text=True,
+                timeout=TIMEOUT_S,
+            )
+            code, out = r.returncode, r.stdout + r.stderr
+        except subprocess.TimeoutExpired:
+            code, out = -1, f"timeout after {TIMEOUT_S}s"
+        if code == 0 or not (code in KILLED or KILL_TEXT.search(out)):
+            break
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.with_suffix(f".killed{attempt}").write_text(out)
     log.parent.mkdir(parents=True, exist_ok=True)
     log.write_text(out)
     return code == 0, out
@@ -152,6 +162,16 @@ def step(a, state):
     return True
 
 
+def load_state(reports):
+    file = reports / "raw" / "state.json"
+    return json.loads(file.read_text()) if file.exists() else {}
+
+
+def save_state(reports, state):
+    (reports / "raw").mkdir(parents=True, exist_ok=True)
+    (reports / "raw" / "state.json").write_text(json.dumps(state))
+
+
 def loop(a):
     a.reports.mkdir(parents=True, exist_ok=True)
     lock = open(a.reports / "mock-ci.pid", "a+")  # noqa: SIM115  kept open: it holds the flock; not "w", which would wipe the live pid
@@ -164,12 +184,10 @@ def loop(a):
     lock.write(str(os.getpid()))
     lock.flush()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    state_file = a.reports / "raw" / "state.json"
-    state = json.loads(state_file.read_text()) if state_file.exists() else {}
+    state = load_state(a.reports)
     while True:
         if step(a, state):
-            state_file.parent.mkdir(parents=True, exist_ok=True)
-            state_file.write_text(json.dumps(state))
+            save_state(a.reports, state)
         time.sleep(a.poll)
 
 
@@ -211,8 +229,9 @@ def main(argv=None):
     if a.cmd == "run":
         loop(a)
     elif a.cmd == "once":
-        state = {}
+        state = load_state(a.reports)
         print("ran" if step(a, state) else "no branch tip")
+        save_state(a.reports, state)
     elif a.cmd == "owner":
         (a.reports / "owner").write_text(a.name + "\n")
         print(f"owner: {a.name}")
