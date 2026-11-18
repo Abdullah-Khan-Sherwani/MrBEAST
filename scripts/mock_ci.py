@@ -105,16 +105,23 @@ def run_pass(repo, sha, new_commit, reports, seed0):
         seeds = [seed0] + (
             [seed0 + i for i in range(1, REPEAT_SEEDS + 1)] if new_commit else []
         )
-        results = []
+        results, phase_b = [], []
         for seed in seeds:
-            ok, out = make(
+            ok_mock, out = make(
                 snap, "mock", raw / f"{stamp}-mock-{seed}.log", [f"SEED={seed}"]
             )
-            results.append(ok)
+            ok_b, _ = make(
+                snap, "mock-b", raw / f"{stamp}-mock-b-{seed}.log", [f"SEED={seed}"]
+            )
+            results.append(ok_mock and ok_b)
+            phase_b.append(ok_b)
             job = (re.search(r"job=(\w+)", out) or [None, job])[1]
-            if not ok and failed is None:
-                failed = f"make mock SEED={seed}"
-        fields["mock"] = f"{'PASS' if results[0] else 'FAIL'} seed={seed0}"
+            for target, good in (("mock", ok_mock), ("mock-b", ok_b)):
+                if not good and failed is None:
+                    failed = f"make {target} SEED={seed}"
+        fields["mock"] = (
+            f"{'PASS' if results[0] and phase_b[0] else 'FAIL'} seed={seed0} (mock + mock-b)"
+        )
         if new_commit:
             fields["repeat"] = f"{sum(results[1:])}/{REPEAT_SEEDS}"
     fields |= {"job": job, "seconds": int(time.monotonic() - started)}

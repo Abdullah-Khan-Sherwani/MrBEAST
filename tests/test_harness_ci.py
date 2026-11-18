@@ -15,6 +15,9 @@ MAKEFILE = """check:
 mock:
 \\t@echo "mock PASS seed=$(SEED) job=stub"
 \\ttest ! -f BROKEN_MOCK
+mock-b:
+\t@echo "phase-b PASS seed=$(SEED)"
+\ttest ! -f BROKEN_MOCKB
 """
 
 
@@ -166,8 +169,17 @@ def test_once_signals_a_failing_sha_only_the_first_time(ci):
 
 def test_a_make_killed_by_a_signal_is_retried_once(ci):
     marker = ci.repo_path / "marker"
-    makefile = "check:\n\t@if [ ! -f {m} ]; then touch {m}; kill -TERM $$$$; fi\nmock:\n\t@echo mock PASS job=stub\n"
+    makefile = "check:\n\t@if [ ! -f {m} ]; then touch {m}; kill -TERM $$$$; fi\nmock:\n\t@echo mock PASS job=stub\nmock-b:\n\t@echo ok\n"
     (ci.repo_path / "Makefile").write_text(makefile.format(m=marker.name))
     commit(ci.repo_path)
     mock_ci.step(ci, {})
     assert "check=PASS" in ci.status()[0] and ci.signals() == []
+
+
+def test_phase_b_failure_is_reported_with_its_own_name(ci):
+    sha = commit(ci.repo_path, "BROKEN_MOCKB")
+    mock_ci.step(ci, {})
+    assert ci.signals() == [
+        f"harness mock-ci failed at {sha[:9]}: make mock-b SEED="
+        + ci.signals()[0].rsplit("=", 1)[1]
+    ]
