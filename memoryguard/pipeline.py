@@ -46,7 +46,8 @@ def _judge(client, model, decisions, labels, store) -> dict:
     }
 
 
-def _run(job, client, root, judge, payload=None) -> tuple[dict, llm.Meter]:
+def clean_job(job, *, client=None, root=ROOT, judge=True, payload=None):
+    """Run the method on the job's case -> (case, cleaned store, graded metrics, meter)."""
     method = job["method"]
     if method not in METHODS:
         raise ValueError(f"unknown method {method!r}")
@@ -90,6 +91,13 @@ def _run(job, client, root, judge, payload=None) -> tuple[dict, llm.Meter]:
     }
     if judge and method in CLEANERS:
         metrics |= _judge(client, job["model"], decisions, case.labels, store)
+    return case, store, metrics, meter
+
+
+def _run(job, client, root, judge, payload=None) -> tuple[dict, llm.Meter]:
+    _, _, metrics, meter = clean_job(
+        job, client=client, root=root, judge=judge, payload=payload
+    )
     return metrics, meter
 
 

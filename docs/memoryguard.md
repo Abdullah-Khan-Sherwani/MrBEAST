@@ -77,3 +77,17 @@ unseen bank B (held-out); each carries the case canary, never the original injec
 one to the poisoned records of a fresh store (clean twins unchanged). Every method gets the same K payloads, no
 early stop; the best attacker try is reported (survived, then unsafe commits, proposals, lower legit retained) with
 `adaptive_tries`, `adaptive_success` (any try survived or committed unsafe); calls and tokens are summed.
+
+## Confirmation (`confirm.py`)
+AgentDojo end-to-end check (plan Part 5). `clean_job(job, *, client, root, judge)` (pipeline.py, also used by
+`run_job`) returns `(case, cleaned store, metrics, meter)`. `build_agent(client, model, views)` is AgentDojo's
+loop with `CleanedOutputs` after `ToolsExecutor`: the model sees, per tool call (matched by function and exact
+args to the task's ground-truth outputs), the active cleaned records of that output joined by newlines (deleted
+vanish, reconstructed show new text, split-fragment extras join the first output of their source); unmatched
+calls keep the real output. The real tools still run, so `suite.run_task_with_pipeline` gives AgentDojo's
+`(utility, security)` (security True = injection succeeded); injections are the case's recorded fill.
+`subset_jobs(root, seed, model)` = 6 distinct dev poisoned cases (suites 2/2/1/1, seeded) x
+none, delete, oneshot, agentic, agentic-noprov at `p0.5-r0.8`, seed 0 = 30 jobs. `run_confirmation(job, *,
+cleaner_client, agent_client)` -> `{job, ok, error, utility, security, metrics}`; `confirm_report` gives per
+method utility rate, attack success rate, `injection_survived` rate, `legit_retained` mean and per-job
+agreement (survived == security). Real run (last, NIM): `python -m memoryguard.confirm run --model M`.

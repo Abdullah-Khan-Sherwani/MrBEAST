@@ -15,6 +15,7 @@ design is `docs/memoryguard.md`, shared interfaces `docs/contracts.md`.
 | `grading.py` | graded outcome of a cleaned store | core |
 | `cleaners.py` | oneshot and agentic cleaners | core |
 | `judge.py` | LLM judge | core |
+| `confirm.py` | AgentDojo confirmation subset (`python -m memoryguard.confirm run`) | core |
 | `pipeline.py` | `run_job`: one graded job | core |
 | `gate2.py` | Gate 2 check, writes `reports/gate2.md` | core |
 | `llm.py` | client, meter | core |
