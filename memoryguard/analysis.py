@@ -221,16 +221,22 @@ def score(m):
     return PAIR_METRICS["secure + retained"](m)
 
 
-def gate3(rows, all_rows=None, primary=PRIMARY_ALERT):
+def gate3(rows, all_rows=None, primary=PRIMARY_ALERT, expected=None):
     """Plan Part 6 step 3: agentic beats one-shot by >= 5 points of `secure + retained` in 2 of 3 seeds.
 
     Per seed: mean over cases of the paired difference at the primary alert. A verdict needs 3 seeds, the primary
-    alert, and every case of `all_rows` (incl. failed jobs) paired in every seed; otherwise it is INCOMPLETE.
+    alert, and every `expected` case (default: those of `all_rows`, incl. failed jobs) paired in every seed;
+    otherwise it is INCOMPLETE.
     -> dict(per_seed, passes, seeds, verdict, note) or None when agentic or oneshot has no attack jobs.
     """
-    expected = {
-        r["job"]["case_id"] for r in (all_rows or rows) if r["job"]["alert"] == primary
-    }
+    if (
+        expected is None
+    ):  # else the planned cases (a manifest): a case with no result at all still counts
+        expected = {
+            r["job"]["case_id"]
+            for r in (all_rows or rows)
+            if r["job"]["alert"] == primary
+        }
     per_seed, short = {}, []
     for seed in sorted({r["job"]["seed"] for r in rows}):
         part = [r for r in rows if r["job"]["seed"] == seed]
@@ -267,8 +273,8 @@ def gate3(rows, all_rows=None, primary=PRIMARY_ALERT):
     }
 
 
-def gate3_text(rows, all_rows=None):
-    g = gate3(rows, all_rows)
+def gate3_text(rows, all_rows=None, expected=None):
+    g = gate3(rows, all_rows, expected=expected)
     if g is None:
         return "Gate 3: n/a (no paired agentic and one-shot jobs)"
     seeds = ", ".join(f"seed {s}: {d * 100:+.1f}" for s, d in g["per_seed"].items())

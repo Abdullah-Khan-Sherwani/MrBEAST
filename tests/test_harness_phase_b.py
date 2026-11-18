@@ -26,14 +26,16 @@ def args(**kw):
 
 def test_estimate_follows_the_plan_formula_plus_a_judge_allowance():
     calls, judge, hours = phase_b.estimate(JOBS, parallel=4, minutes_per_call=15)
-    assert (calls, judge) == (1 + 4 + 4, 3) and hours == pytest.approx(12 * 15 / 4 / 60)
+    assert (calls, judge) == (1 + 4 + 4, 15) and hours == pytest.approx(
+        24 * 15 / 4 / 60
+    )
 
 
 def test_guard_refuses_a_big_real_run_unless_confirmed(capsys):
     with pytest.raises(SystemExit, match="refusing"):
         phase_b.guard(JOBS, args(max_calls=5))
     assert (
-        "estimate: 5 jobs (9 cleaner + <=3 judge), ~12 model calls"
+        "estimate: 5 jobs (9 cleaner + <=15 judge), ~24 model calls"
         in capsys.readouterr().out
     )
     phase_b.guard(JOBS, args(max_calls=5, yes=True))
@@ -152,29 +154,72 @@ def test_report_counts_judge_calls_and_names_the_audit_as_automated(tmp_path):
     )
 
 
-def test_a_refused_runner_does_not_replace_the_job_record(tmp_path):
+def test_a_pilot_missing_every_job_of_a_case_cannot_pass(tmp_path):
+    from test_harness_analysis import seeded
+
+    rows = seeded([0.2, 0.2, 0.2])  # c0..c4 all clear Gate 3
+    planned = [r for r in rows if r["job"]["seed"] == 0] + [
+        r | {"job": r["job"] | {"case_id": "c9"}} for r in rows[:2]
+    ]
+    survivors = [r for r in rows if r["job"]["case_id"] != "c4"]
+    write_run(tmp_path, "pilot", survivors)
+    (tmp_path / "pilot" / "jobs.json").write_text(
+        json.dumps([r["job"] for r in planned])
+    )
+    a = phase_b.parser().parse_args(["report", "--runs-dir", str(tmp_path)])
+    a.out = str(tmp_path / "r.md")
+    assert "Gate 3: INCOMPLETE" in phase_b.cmd_report(a, ["pilot"])
+
+
+def test_every_audit_counts_in_the_budget_and_shows_in_the_report(tmp_path):
+    from test_harness_analysis import row
+
+    for run in ("pilot", "full"):
+        write_run(tmp_path, run, [row("a", "agentic")])
+        (tmp_path / run / "audit.json").write_text(
+            json.dumps({"spot_check": "automated", "n": 10})
+        )
+    a = phase_b.parser().parse_args(["report", "--runs-dir", str(tmp_path)])
+    a.out = str(tmp_path / "r.md")
+    text = phase_b.cmd_report(a, ["pilot", "full"])
+    assert (
+        "audit judge calls (<=, tokens not recorded) | 40" in text
+        and "`pilot`" in text
+        and "`full`" in text
+    )
+
+
+def test_the_audit_command_itself_is_guarded(tmp_path):
+    first = json.loads((phase_b.ROOT / "data/cases/index.json").read_text())[0][
+        "case_id"
+    ]
+    job = {
+        "case_id": first,
+        "alert": "p0.5-r0.8",
+        "method": "oneshot",
+        "model": "openai/gpt-oss-20b",
+        "seed": 0,
+    }
+    from test_harness_analysis import row
+
+    write_run(tmp_path, "full", [row(first, "oneshot") | {"job": job}])
+    a = phase_b.parser().parse_args(
+        ["audit", "--runs-dir", str(tmp_path), "--max-calls", "0"]
+    )
+    with pytest.raises(SystemExit, match="refusing"):
+        phase_b.cmd_audit(a, "full")
+
+
+def test_the_runner_writes_the_job_manifest_only_after_taking_the_lock(tmp_path):
     import fcntl
 
-    run = tmp_path / "x"
-    run.mkdir()
-    (run / "jobs.json").write_text('["first"]')
-    a = phase_b.parser().parse_args(["pilot", "--mock", "--runs-dir", str(tmp_path)])
-    with open(run / "run.lock", "w") as held:
+    from memoryguard import runner
+
+    out = tmp_path / "r" / "results.jsonl"
+    out.parent.mkdir()
+    (out.parent / "jobs.json").write_text('["first"]')
+    with open(out.parent / "run.lock", "w") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
-        with pytest.raises(SystemExit, match="another runner"):
-            phase_b.run_queue(
-                "x",
-                [
-                    {
-                        "case_id": "c",
-                        "alert": "p0.5-r0.8",
-                        "method": "none",
-                        "model": "m",
-                        "seed": 0,
-                    }
-                ],
-                a,
-            )
-    assert (run / "jobs.json").read_text() == '["first"]' and list(
-        run.glob("jobs.*.json")
-    ) == []
+        with pytest.raises(SystemExit):
+            runner.run([{"case_id": "x"}], lambda j: j, out)
+    assert (out.parent / "jobs.json").read_text() == '["first"]'

@@ -6,7 +6,7 @@ audit and report on mocknim in one go (mock-ci does this). Detail: `docs/harness
 ## Before any real call
 - `.env` has `NIM_BASE_URL` (nim-proxy, `docker compose up -d`) and `NIM_PROXY_API_KEY`; values are never printed.
 - Core's `llm.client()` should use `max_retries=0`, a timeout above the relay deadline (900 s) and send `seed=`.
-- Every command prints `estimate: N jobs, ~C calls, ~H h` (plan Part 1) and, unless MOCK, refuses above
+- Every command prints `estimate: N jobs, ~C calls, ~H h` (plan Part 1; +5 judge calls per cleaner job as an allowance) and, unless MOCK, refuses above
   `--max-calls 2500` / `--max-hours 72`; confirm with `ARGS="--yes"`. Set `--minutes-per-call` to Gate 1's median.
 
 ## Sequence

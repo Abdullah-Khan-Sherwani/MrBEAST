@@ -84,6 +84,9 @@ def run(jobs, run_job, results_path, parallel=1, retry_failed=False):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         sys.exit("another runner is working on this run id")
+    Path(results_path).with_name("jobs.json").write_text(
+        json.dumps(jobs)
+    )  # the manifest, written under the lock
     have = read_results(results_path)
     todo = [
         j
