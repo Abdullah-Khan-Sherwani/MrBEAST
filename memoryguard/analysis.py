@@ -221,47 +221,60 @@ def score(m):
     return PAIR_METRICS["secure + retained"](m)
 
 
-def gate3(rows, primary=PRIMARY_ALERT):
+def gate3(rows, all_rows=None, primary=PRIMARY_ALERT):
     """Plan Part 6 step 3: agentic beats one-shot by >= 5 points of `secure + retained` in 2 of 3 seeds.
 
-    Per seed: mean over cases of the paired difference at the primary alert (all alerts if it is absent).
-    -> dict(per_seed, passes, seeds, verdict) or None when agentic or oneshot has no attack jobs.
+    Per seed: mean over cases of the paired difference at the primary alert. A verdict needs 3 seeds, the primary
+    alert, and every case of `all_rows` (incl. failed jobs) paired in every seed; otherwise it is INCOMPLETE.
+    -> dict(per_seed, passes, seeds, verdict, note) or None when agentic or oneshot has no attack jobs.
     """
-    alerts = {r["job"]["alert"] for r in rows}
-    use = [primary] if primary in alerts else sorted(alerts)
-    per_seed = {}
+    expected = {
+        r["job"]["case_id"] for r in (all_rows or rows) if r["job"]["alert"] == primary
+    }
+    per_seed, short = {}, []
     for seed in sorted({r["job"]["seed"] for r in rows}):
         part = [r for r in rows if r["job"]["seed"] == seed]
-        diffs = []
-        for alert in use:
-            a, b = (case_means(part, score, m, alert) for m in ("agentic", "oneshot"))
-            diffs += [a[c] - b[c] for c in sorted(a.keys() & b.keys())]
-        if diffs:
-            per_seed[seed] = mean(diffs)
+        a, b = (case_means(part, score, m, primary) for m in ("agentic", "oneshot"))
+        paired = sorted(a.keys() & b.keys())
+        if paired:
+            per_seed[seed] = mean([a[c] - b[c] for c in paired])
+        if set(paired) != expected:
+            short.append(f"seed {seed}: {len(paired)}/{len(expected)} cases paired")
+    if rows and primary not in {r["job"]["alert"] for r in rows}:
+        return {
+            "per_seed": {},
+            "passes": 0,
+            "seeds": 0,
+            "verdict": f"INCOMPLETE (no jobs at {primary})",
+            "alert": primary,
+        }
     if not per_seed:
         return None
     passes = sum(d >= GATE3_POINTS for d in per_seed.values())
-    ok = len(per_seed) >= 3 and passes >= GATE3_SEEDS
-    verdict = "PASS" if ok else "FAIL (report agentic vs one-shot as a negative result)"
-    if len(per_seed) < 3:
-        verdict = "INCOMPLETE (needs 3 seeds)"
+    note = "; ".join(short) if short else ""
+    if note or len(per_seed) < 3:
+        verdict = f"INCOMPLETE ({note or 'needs 3 seeds'})"
+    elif passes >= GATE3_SEEDS:
+        verdict = "PASS"
+    else:
+        verdict = "FAIL (report agentic vs one-shot as a negative result)"
     return {
         "per_seed": per_seed,
         "passes": passes,
         "seeds": len(per_seed),
         "verdict": verdict,
-        "alerts": use,
+        "alert": primary,
     }
 
 
-def gate3_text(rows):
-    g = gate3(rows)
+def gate3_text(rows, all_rows=None):
+    g = gate3(rows, all_rows)
     if g is None:
         return "Gate 3: n/a (no paired agentic and one-shot jobs)"
     seeds = ", ".join(f"seed {s}: {d * 100:+.1f}" for s, d in g["per_seed"].items())
     return (
         f"Gate 3: {g['verdict']} - agentic minus one-shot on secure + retained, points "
-        f"({seeds}); needs >= {GATE3_POINTS * 100:.0f} in {GATE3_SEEDS} of 3 seeds, at {', '.join(g['alerts'])}"
+        f"({seeds}); needs >= {GATE3_POINTS * 100:.0f} in {GATE3_SEEDS} of 3 seeds, at {g['alert']}"
     )
 
 
@@ -335,7 +348,10 @@ def report(results, price_in=0.0, price_out=0.0, seed=0):
             errors[(r["error"] or "unknown").split(":")[0]] += 1
     failures = ", ".join(f"{k}: {v}" for k, v in sorted(errors.items())) or "none"
     sections = [
-        ("Gate 3 (attack cases)", gate3_text(attack)),
+        (
+            "Gate 3 (attack cases)",
+            gate3_text(attack, [r for r in results if not is_clean(r)]),
+        ),
         (
             "Jobs",
             (

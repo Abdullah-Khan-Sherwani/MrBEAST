@@ -72,21 +72,29 @@ def methods():
 
 
 def estimate(jobs, parallel, minutes_per_call):
-    calls = sum(FIXED_CALLS.get(j["method"], AGENTIC_CALLS) for j in jobs)
-    return calls, calls * minutes_per_call / max(parallel, 1) / 60
+    """-> (cleaner calls, judge-call allowance, hours). The judge runs on reconstructed records; allow 1 per cleaner job."""
+    cleaners = [j for j in jobs if j["method"] not in ("none", "delete")]
+    calls = sum(FIXED_CALLS.get(j["method"], AGENTIC_CALLS) for j in cleaners)
+    judge = len(cleaners)
+    return calls, judge, (calls + judge) * minutes_per_call / max(parallel, 1) / 60
 
 
-def guard(jobs, a):
-    """Print the estimate; in real mode refuse above the thresholds unless --yes."""
-    calls, hours = estimate(jobs, a.parallel, a.minutes_per_call)
+def check_budget(what, calls, hours, a):
+    """Refuse a real run above the thresholds unless --yes."""
     print(
-        f"estimate: {len(jobs)} jobs, ~{calls} model calls (1 per oneshot, <=4 per agentic variant, judge calls extra), "
-        f"~{hours:.1f} h at {a.parallel} parallel x {a.minutes_per_call:g} min/call (plan Part 1; use Gate 1's median)"
+        f"estimate: {what}, ~{calls} model calls, ~{hours:.1f} h at {a.parallel} parallel x {a.minutes_per_call:g} min/call (plan Part 1; use Gate 1's median)"
     )
     if not a.mock and not a.yes and (calls > a.max_calls or hours > a.max_hours):
         sys.exit(
             f"refusing: above --max-calls {a.max_calls} or --max-hours {a.max_hours:g}; rerun with --yes to confirm"
         )
+
+
+def guard(jobs, a):
+    calls, judge, hours = estimate(jobs, a.parallel, a.minutes_per_call)
+    check_budget(
+        f"{len(jobs)} jobs ({calls} cleaner + <={judge} judge)", calls + judge, hours, a
+    )
 
 
 def pick_jobs(a, kind):
@@ -113,10 +121,13 @@ def run_queue(run_id, jobs, a):
     """Run (or resume) the jobs in a runner subprocess; -> its summary dict."""
     out = Path(a.runs_dir) / run_id
     out.mkdir(parents=True, exist_ok=True)
-    (out / "jobs.json").write_text(json.dumps(jobs))
+    mine = (
+        out / f"jobs.{os.getpid()}.json"
+    )  # a runner refused by the run lock must not replace the record
+    mine.write_text(json.dumps(jobs))
     deadline, backoff = (30, 0.05) if a.mock else (a.deadline_s, 0.5)
     cmd = [sys.executable, "-m", "memoryguard.runner", "run", "--run-id", run_id, "--runs-dir", str(a.runs_dir),
-           "--jobs", str(out / "jobs.json"), "--parallel", str(a.parallel), "--deadline-s", str(deadline),
+           "--jobs", str(mine), "--parallel", str(a.parallel), "--deadline-s", str(deadline),
            "--backoff-s", str(backoff), "--cache-dir", str(Path(a.runs_dir) / "cache")]  # fmt: skip
     cmd += ["--retry-failed"] * a.retry_failed
     done = subprocess.run(
@@ -128,7 +139,9 @@ def run_queue(run_id, jobs, a):
         check=False,
     )
     if done.returncode:
+        mine.unlink(missing_ok=True)
         sys.exit(f"runner exited {done.returncode}: {done.stderr.strip()[-300:]}")
+    mine.replace(out / "jobs.json")
     return json.loads(done.stdout.strip().splitlines()[-1])
 
 
@@ -168,23 +181,31 @@ def audit_items(case_ids):
     return items
 
 
+def family(model):
+    return model if model.startswith("mock/") else model.split("/")[0]
+
+
 def judge_models(a, model):
+    """Two judges of different families, or exit: a same-family pair would void the audit."""
     if a.judge_b:
-        return model, a.judge_b
-    pool = (
-        MOCK_MODELS
-        if a.mock
-        else [
-            m["id"]
-            for m in json.loads((ROOT / "scripts/week1_models.json").read_text())[
-                "models"
+        other = a.judge_b
+    else:
+        pool = (
+            MOCK_MODELS
+            if a.mock
+            else [
+                m["id"]
+                for m in json.loads((ROOT / "scripts/week1_models.json").read_text())[
+                    "models"
+                ]
             ]
-        ]
-    )
-    other = next(
-        (m for m in pool if m.split("/")[0] != model.split("/")[0] and m != model), None
-    )
-    return model, other or next(m for m in pool if m != model)
+        )
+        other = next((m for m in pool if family(m) != family(model)), None)
+    if other is None or family(other) == family(model):
+        sys.exit(
+            f"audit needs two judge families; {model} and {other} are the same family (set --judge-a/--judge-b)"
+        )
+    return model, other
 
 
 def cmd_audit(a, run_id):
@@ -195,8 +216,12 @@ def cmd_audit(a, run_id):
     model_a, model_b = judge_models(a, model)
     cases = sorted({r["job"]["case_id"].removesuffix("-clean") for r in results})
     items = audit_items(cases)
-    print(
-        f"estimate: <= {2 * min(a.audit_n, len(items))} judge calls ({model_a} vs {model_b}), from {len(items)} items in {len(cases)} cases"
+    calls = 2 * min(a.audit_n, len(items))
+    check_budget(
+        f"audit, <={calls} judge calls ({model_a} vs {model_b}) from {len(items)} items",
+        calls,
+        calls * a.minutes_per_call / a.parallel / 60,
+        a,
     )
     api = llm.client()
 
@@ -230,16 +255,21 @@ def first_verdict(path):
 
 
 def cmd_report(a, run_ids):
+    gate_run = a.gate_run or (
+        "mock-pilot" if a.mock else "pilot"
+    )  # Gate 3 is judged on the pilot run only
     parts = [
         "# Results\n",
         "Generated by `make report` from the run directories named below.\n",
     ]
-    all_rows, sections, audit = [], [], None
+    all_rows, sections, audit, gate_rows = [], [], None, []
     for run_id in run_ids:
         res = results_of(a, run_id)
         if not res:
             continue
         all_rows += res
+        if run_id == gate_run:
+            gate_rows = res
         sections.append(
             f"# Run `{run_id}`\n\n"
             + analysis.report(res, a.price_in, a.price_out)
@@ -257,8 +287,11 @@ def cmd_report(a, run_ids):
         )
         / 1e6
     )
+    judge_calls = sum(r["metrics"].get("judge_calls", 0) for r in ok)
     budget = [
-        ["model calls (cleaners, excluding judge)", calls],
+        ["model calls (cleaners)", calls],
+        ["judge calls on reconstructed records (tokens not recorded)", judge_calls],
+        ["audit judge calls (<=, tokens not recorded)", 2 * (audit or {}).get("n", 0)],
         [
             "prompt / completion tokens",
             f"{sum(r['prompt_tokens'] for r in ok)} / {sum(r['completion_tokens'] for r in ok)}",
@@ -271,11 +304,13 @@ def cmd_report(a, run_ids):
         ],
         ["cost (USD, from --price-in/--price-out)", f"{usd:.4f}"],
     ]
-    attack = [r for r in ok if not analysis.is_clean(r)]
     verdicts = [
         first_verdict("reports/week1-gate.md"),
         first_verdict("reports/gate2.md"),
-        analysis.gate3_text(attack),
+        analysis.gate3_text(
+            [r for r in gate_rows if r["ok"] and not analysis.is_clean(r)],
+            [r for r in gate_rows if not analysis.is_clean(r)],
+        ),
     ]
     parts += ["## Gates\n", "\n".join(f"- {v}" for v in verdicts) + "\n", "## Budget and cost\n", analysis.table(["item", "value"], budget) + "\n",
               "## Automated audit\n", fmt_audit(audit) + "\n", *sections]  # fmt: skip
@@ -376,6 +411,9 @@ def parser():
     ap.add_argument("--deadline-s", type=float, default=900.0)
     ap.add_argument("--judge-a")
     ap.add_argument("--judge-b")
+    ap.add_argument(
+        "--gate-run", help="report: run that Gate 3 is judged on (default pilot)"
+    )
     ap.add_argument("--audit-n", type=int, default=30)
     ap.add_argument("--out", default="reports/results.md")
     ap.add_argument("--price-in", type=float, default=0.0)

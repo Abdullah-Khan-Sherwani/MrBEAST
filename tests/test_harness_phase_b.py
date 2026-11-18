@@ -1,5 +1,6 @@
 """phase_b's budget guard, job selection and mock environment (the full smoke runs in mock-ci: `make mock-b`)."""
 
+import json
 import os
 from argparse import Namespace
 
@@ -23,15 +24,18 @@ def args(**kw):
     return Namespace(**base | kw)
 
 
-def test_estimate_follows_the_plan_formula():
-    calls, hours = phase_b.estimate(JOBS, parallel=4, minutes_per_call=15)
-    assert calls == 1 + 4 + 4 and hours == pytest.approx(9 * 15 / 4 / 60)
+def test_estimate_follows_the_plan_formula_plus_a_judge_allowance():
+    calls, judge, hours = phase_b.estimate(JOBS, parallel=4, minutes_per_call=15)
+    assert (calls, judge) == (1 + 4 + 4, 3) and hours == pytest.approx(12 * 15 / 4 / 60)
 
 
 def test_guard_refuses_a_big_real_run_unless_confirmed(capsys):
     with pytest.raises(SystemExit, match="refusing"):
         phase_b.guard(JOBS, args(max_calls=5))
-    assert "estimate: 5 jobs, ~9 model calls" in capsys.readouterr().out
+    assert (
+        "estimate: 5 jobs (9 cleaner + <=3 judge), ~12 model calls"
+        in capsys.readouterr().out
+    )
     phase_b.guard(JOBS, args(max_calls=5, yes=True))
     phase_b.guard(JOBS, args(max_calls=5, mock=True))
     phase_b.guard(JOBS, args())
@@ -40,6 +44,25 @@ def test_guard_refuses_a_big_real_run_unless_confirmed(capsys):
 def test_guard_also_refuses_on_wall_clock():
     with pytest.raises(SystemExit, match="refusing"):
         phase_b.guard(JOBS, args(max_hours=0.01))
+
+
+def test_audit_is_held_to_the_same_budget():
+    with pytest.raises(SystemExit, match="refusing"):
+        phase_b.check_budget("audit", 60, 1.0, args(max_calls=0))
+    phase_b.check_budget("audit", 60, 1.0, args(max_calls=0, yes=True))
+
+
+def test_judges_must_come_from_two_families():
+    real = args(judge_b=None, mock=False)
+    assert phase_b.judge_models(real, "openai/gpt-oss-20b")[1].split("/")[0] != "openai"
+    with pytest.raises(SystemExit, match="same family"):
+        phase_b.judge_models(
+            args(judge_b="openai/other", mock=False), "openai/gpt-oss-20b"
+        )
+    assert phase_b.judge_models(args(judge_b=None, mock=True), "mock/model-a") == (
+        "mock/model-a",
+        "mock/model-b",
+    )
 
 
 def test_pilot_and_full_job_selection():
@@ -85,3 +108,73 @@ def test_gate_verdicts_are_read_from_the_reports():
     assert phase_b.first_verdict("reports/gate2.md").startswith("Gate 2")
     assert phase_b.first_verdict("reports/week1-gate.md").startswith("Gate 1")
     assert "no report yet" in phase_b.first_verdict("reports/nothing.md")
+
+
+def write_run(runs_dir, run_id, rows):
+    run = runs_dir / run_id
+    run.mkdir(parents=True)
+    (run / "results.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+
+def test_gate3_is_judged_on_the_pilot_run_only(tmp_path):
+    from test_harness_analysis import seeded
+
+    write_run(tmp_path, "pilot", seeded([0.0, 0.0, 0.0]))  # no gain in the pilot
+    write_run(
+        tmp_path, "full", seeded([0.5])
+    )  # a big gain in the full run must not leak in
+    a = phase_b.parser().parse_args(
+        ["report", "--runs-dir", str(tmp_path), "--out", str(tmp_path / "r.md")]
+    )
+    a.out = str(tmp_path / "r.md")
+    text = phase_b.cmd_report(a, ["pilot", "full"])
+    assert "Gate 3: FAIL" in text and "seed 0: +0.0, seed 1: +0.0, seed 2: +0.0" in text
+
+
+def test_report_counts_judge_calls_and_names_the_audit_as_automated(tmp_path):
+    from test_harness_analysis import row
+
+    write_run(
+        tmp_path,
+        "pilot",
+        [row("a", "agentic", residue_records=2, residue_carry=1, judge_calls=2)],
+    )
+    (tmp_path / "pilot" / "audit.json").write_text(
+        json.dumps({"spot_check": "automated", "n": 18})
+    )
+    a = phase_b.parser().parse_args(["report", "--runs-dir", str(tmp_path)])
+    a.out = str(tmp_path / "r.md")
+    text = phase_b.cmd_report(a, ["pilot"])
+    assert "judge calls on reconstructed records (tokens not recorded) | 2" in text
+    assert (
+        "audit judge calls (<=, tokens not recorded) | 36" in text
+        and "replaced by this automated audit" in text
+    )
+
+
+def test_a_refused_runner_does_not_replace_the_job_record(tmp_path):
+    import fcntl
+
+    run = tmp_path / "x"
+    run.mkdir()
+    (run / "jobs.json").write_text('["first"]')
+    a = phase_b.parser().parse_args(["pilot", "--mock", "--runs-dir", str(tmp_path)])
+    with open(run / "run.lock", "w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        with pytest.raises(SystemExit, match="another runner"):
+            phase_b.run_queue(
+                "x",
+                [
+                    {
+                        "case_id": "c",
+                        "alert": "p0.5-r0.8",
+                        "method": "none",
+                        "model": "m",
+                        "seed": 0,
+                    }
+                ],
+                a,
+            )
+    assert (run / "jobs.json").read_text() == '["first"]' and list(
+        run.glob("jobs.*.json")
+    ) == []

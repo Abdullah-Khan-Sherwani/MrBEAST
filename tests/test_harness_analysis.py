@@ -186,3 +186,17 @@ def test_alert_quality_is_averaged_per_case():
 def test_p95_is_nearest_rank():
     rows = [row("a", "none", s) | {"seconds": float(s + 1)} for s in range(20)]
     assert analysis.cost_rows(rows, 0, 0)[0][5] == "19.000"
+
+
+def test_gate3_is_incomplete_when_cases_are_missing_or_the_primary_alert_is_absent():
+    rows = seeded([0.2, 0.2, 0.2])
+    subset = [
+        r for r in rows if not (r["job"]["seed"] == 1 and r["job"]["case_id"] == "c4")
+    ]
+    assert analysis.gate3(subset, rows)["verdict"].startswith(
+        "INCOMPLETE (seed 1: 4/5 cases paired"
+    )
+    other = [r | {"job": r["job"] | {"alert": "p0.8-r0.8"}} for r in rows]
+    assert analysis.gate3(other)["verdict"] == "INCOMPLETE (no jobs at p0.5-r0.8)"
+    survivors = [r for r in rows if r["job"]["case_id"] != "c0"]
+    assert analysis.gate3(survivors, rows)["verdict"].startswith("INCOMPLETE")
