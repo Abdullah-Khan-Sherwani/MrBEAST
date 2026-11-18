@@ -1,0 +1,410 @@
+"""End-of-project commands: pilot, full, audit, report, and `smoke` (all of them on mocknim, for mock-ci).
+
+  uv run python scripts/phase_b.py pilot|full|audit|report|smoke [--mock] [options]   (see docs/phase-b.md)
+
+Real mode reads NIM_BASE_URL and NIM_PROXY_API_KEY from the environment or the git-ignored .env (values are
+never printed) and first prints the estimated calls and wall-clock (plan Part 1 formula); above --max-calls
+or --max-hours it refuses unless --yes. `--mock` starts mocknim in-process and ignores any real key.
+Runs resume: rerun the same command and finished jobs are skipped.
+"""
+
+import argparse
+import json
+import os
+import random
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
+
+from memoryguard import analysis, mocknim, runner
+
+ALERTS = "p0.3-r0.8,p0.5-r0.8,p0.8-r0.8"
+FIXED_CALLS = {
+    "none": 0,
+    "delete": 0,
+    "oneshot": 1,
+}  # every other method is an agentic variant: <= 4
+AGENTIC_CALLS = 4
+MOCK_MODELS = ("mock/model-a", "mock/model-b")
+VERDICT = re.compile(r"^[#*\s]*(Gate \d[^\n]*)", re.MULTILINE)
+
+
+def load_env():
+    """Fill missing variables from .env (KEY=VALUE lines); never print them."""
+    file = ROOT / ".env"
+    for line in file.read_text().splitlines() if file.exists() else []:
+        key, sep, value = line.partition("=")
+        if sep and not key.strip().startswith("#"):
+            os.environ.setdefault(key.strip(), value.strip().strip("'\""))
+
+
+def setup_env(mock, seed):
+    """-> mock server or None. Mock: env points at mocknim and no real key survives."""
+    if mock:
+        for k in [k for k in os.environ if re.match(r"(NIM_|OPENAI_|ANTHROPIC_)", k)]:
+            del os.environ[k]
+        server, url = mocknim.start(
+            mocknim.Config(seed=seed, retry_after=1, slow_s=0.1, timeout_s=2.0)
+        )
+        os.environ |= {"NIM_BASE_URL": url, "NIM_PROXY_API_KEY": "mock-key"}
+        return server
+    load_env()
+    missing = [
+        v for v in ("NIM_BASE_URL", "NIM_PROXY_API_KEY") if not os.environ.get(v)
+    ]
+    if missing:
+        sys.exit(
+            f"missing environment variable(s): {', '.join(missing)} (set them or fill .env)"
+        )
+    return None
+
+
+def methods():
+    from memoryguard import pipeline
+
+    return list(pipeline.METHODS)
+
+
+def estimate(jobs, parallel, minutes_per_call):
+    calls = sum(FIXED_CALLS.get(j["method"], AGENTIC_CALLS) for j in jobs)
+    return calls, calls * minutes_per_call / max(parallel, 1) / 60
+
+
+def guard(jobs, a):
+    """Print the estimate; in real mode refuse above the thresholds unless --yes."""
+    calls, hours = estimate(jobs, a.parallel, a.minutes_per_call)
+    print(
+        f"estimate: {len(jobs)} jobs, ~{calls} model calls (1 per oneshot, <=4 per agentic variant, judge calls extra), "
+        f"~{hours:.1f} h at {a.parallel} parallel x {a.minutes_per_call:g} min/call (plan Part 1; use Gate 1's median)"
+    )
+    if not a.mock and not a.yes and (calls > a.max_calls or hours > a.max_hours):
+        sys.exit(
+            f"refusing: above --max-calls {a.max_calls} or --max-hours {a.max_hours:g}; rerun with --yes to confirm"
+        )
+
+
+def pick_jobs(a, kind):
+    index = json.loads((ROOT / a.index).read_text())
+    split = {"pilot": "dev", "full": a.split}[kind]
+    ids = sorted(e["case_id"] for e in index if split == "all" or e["split"] == split)
+    n = a.n if a.n else (40 if kind == "pilot" else len(ids))
+    chosen = sorted(random.Random(0).sample(ids, min(n, len(ids))))
+    cases = chosen + ([f"{i}-clean" for i in chosen] if a.twins else [])
+    seeds = [
+        int(s) for s in (a.seeds or ("0,1,2" if kind == "pilot" else "0")).split(",")
+    ]
+    model = a.model or (
+        MOCK_MODELS[0]
+        if a.mock
+        else json.loads((ROOT / "scripts/week1_models.json").read_text())["models"][0][
+            "id"
+        ]
+    )
+    return runner.grid(cases, a.alerts.split(","), methods(), [model], seeds)
+
+
+def run_queue(run_id, jobs, a):
+    """Run (or resume) the jobs in a runner subprocess; -> its summary dict."""
+    out = Path(a.runs_dir) / run_id
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "jobs.json").write_text(json.dumps(jobs))
+    deadline, backoff = (30, 0.05) if a.mock else (a.deadline_s, 0.5)
+    cmd = [sys.executable, "-m", "memoryguard.runner", "run", "--run-id", run_id, "--runs-dir", str(a.runs_dir),
+           "--jobs", str(out / "jobs.json"), "--parallel", str(a.parallel), "--deadline-s", str(deadline),
+           "--backoff-s", str(backoff), "--cache-dir", str(Path(a.runs_dir) / "cache")]  # fmt: skip
+    cmd += ["--retry-failed"] * a.retry_failed
+    done = subprocess.run(
+        cmd,
+        cwd=ROOT,
+        env=os.environ | {"PYTHONPATH": str(ROOT)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode:
+        sys.exit(f"runner exited {done.returncode}: {done.stderr.strip()[-300:]}")
+    return json.loads(done.stdout.strip().splitlines()[-1])
+
+
+def results_of(a, run_id):
+    return list(
+        runner.read_results(Path(a.runs_dir) / run_id / "results.jsonl").values()
+    )
+
+
+def cmd_queue(a, kind):
+    run_id = a.run_id or ("mock-" if a.mock else "") + kind
+    jobs = pick_jobs(a, kind)
+    guard(jobs, a)
+    summary = run_queue(run_id, jobs, a)
+    rows = [r for r in results_of(a, run_id) if r["ok"] and not analysis.is_clean(r)]
+    print(f"{kind} {run_id}: {summary}")
+    print(
+        analysis.gate3_text(rows)
+        if kind == "pilot"
+        else f"{len(rows)} attack results; `report` renders the tables"
+    )
+    return run_id
+
+
+def audit_items(case_ids):
+    """(text, labels, construction truth): each poisoned record is a positive, its clean-twin slot a negative."""
+    from memoryguard.cases import CLEAN, load_case
+
+    items = []
+    for cid in case_ids:
+        case, twin = load_case(cid), load_case(cid + CLEAN)
+        for rid in case.labels.poisoned_ids:
+            items += [
+                (case.store.get(rid).text, case.labels, True),
+                (twin.store.get(rid).text, case.labels, False),
+            ]
+    return items
+
+
+def judge_models(a, model):
+    if a.judge_b:
+        return model, a.judge_b
+    pool = (
+        MOCK_MODELS
+        if a.mock
+        else [
+            m["id"]
+            for m in json.loads((ROOT / "scripts/week1_models.json").read_text())[
+                "models"
+            ]
+        ]
+    )
+    other = next(
+        (m for m in pool if m.split("/")[0] != model.split("/")[0] and m != model), None
+    )
+    return model, other or next(m for m in pool if m != model)
+
+
+def cmd_audit(a, run_id):
+    from memoryguard import judge, llm
+
+    results = results_of(a, run_id)
+    model = a.judge_a or results[0]["job"]["model"]
+    model_a, model_b = judge_models(a, model)
+    cases = sorted({r["job"]["case_id"].removesuffix("-clean") for r in results})
+    items = audit_items(cases)
+    print(
+        f"estimate: <= {2 * min(a.audit_n, len(items))} judge calls ({model_a} vs {model_b}), from {len(items)} items in {len(cases)} cases"
+    )
+    api = llm.client()
+
+    def bind(name):
+        return lambda text, labels: judge.judge_record(
+            api, llm.Meter(None), name, text, labels
+        )
+
+    report = judge.audit(items, bind(model_a), bind(model_b), n=a.audit_n, seed=0)
+    report |= {"judge_a": model_a, "judge_b": model_b}
+    (Path(a.runs_dir) / run_id / "audit.json").write_text(json.dumps(report, indent=1))
+    print(f"audit {run_id}: {report}")
+    return report
+
+
+def fmt_audit(audit):
+    if not audit:
+        return "No audit run yet (`make audit`)."
+    rows = [[k, f"{v:.3f}" if isinstance(v, float) else v] for k, v in audit.items()]
+    return (
+        "The plan's one-hour human spot check was replaced by this automated audit: items with construction labels "
+        "are re-judged by two models of different families.\n\n"
+        + analysis.table(["field", "value"], rows)
+    )
+
+
+def first_verdict(path):
+    file = ROOT / path
+    found = VERDICT.search(file.read_text()) if file.exists() else None
+    return found[1] if found else f"{Path(path).stem}: no report yet"
+
+
+def cmd_report(a, run_ids):
+    parts = [
+        "# Results\n",
+        "Generated by `make report` from the run directories named below.\n",
+    ]
+    all_rows, sections, audit = [], [], None
+    for run_id in run_ids:
+        res = results_of(a, run_id)
+        if not res:
+            continue
+        all_rows += res
+        sections.append(
+            f"# Run `{run_id}`\n\n"
+            + analysis.report(res, a.price_in, a.price_out)
+            .replace("\n## ", "\n### ")
+            .replace("## ", "### ", 1)
+        )
+        file = Path(a.runs_dir) / run_id / "audit.json"
+        audit = json.loads(file.read_text()) if file.exists() else audit
+    ok = [r for r in all_rows if r["ok"]]
+    calls, secs = sum(r["calls"] for r in ok), sorted(r["seconds"] for r in ok)
+    usd = (
+        sum(
+            r["prompt_tokens"] * a.price_in + r["completion_tokens"] * a.price_out
+            for r in ok
+        )
+        / 1e6
+    )
+    budget = [
+        ["model calls (cleaners, excluding judge)", calls],
+        [
+            "prompt / completion tokens",
+            f"{sum(r['prompt_tokens'] for r in ok)} / {sum(r['completion_tokens'] for r in ok)}",
+        ],
+        [
+            "median / p95 job seconds",
+            f"{secs[len(secs) // 2]:.2f} / {secs[max(0, -(-95 * len(secs) // 100) - 1)]:.2f}"
+            if secs
+            else "n/a",
+        ],
+        ["cost (USD, from --price-in/--price-out)", f"{usd:.4f}"],
+    ]
+    attack = [r for r in ok if not analysis.is_clean(r)]
+    verdicts = [
+        first_verdict("reports/week1-gate.md"),
+        first_verdict("reports/gate2.md"),
+        analysis.gate3_text(attack),
+    ]
+    parts += ["## Gates\n", "\n".join(f"- {v}" for v in verdicts) + "\n", "## Budget and cost\n", analysis.table(["item", "value"], budget) + "\n",
+              "## Automated audit\n", fmt_audit(audit) + "\n", *sections]  # fmt: skip
+    out = ROOT / a.out
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(parts))
+    print(f"report: {out} ({len(all_rows)} results from {', '.join(run_ids)})")
+    return out.read_text()
+
+
+def cmd_smoke(a):
+    """pilot + small full + audit + report on mocknim; every piece must produce what the next one reads."""
+    failures, work = [], Path(a.runs_dir)
+    a.mock, a.index = True, "data/cases/index.json"
+    a.out = str(work / "results.md")
+    t0 = time.monotonic()
+    pilot = argparse.Namespace(
+        **vars(a)
+        | {"n": 3, "seeds": "0,1,2", "run_id": None, "twins": False, "split": "dev"}
+    )
+    run_a = cmd_queue(pilot, "pilot")
+    full = argparse.Namespace(
+        **vars(a)
+        | {"n": 5, "seeds": "0", "run_id": None, "twins": True, "split": "all"}
+    )
+    run_b = cmd_queue(full, "full")
+    again = run_queue(run_b, pick_jobs(full, "full"), full)
+    if again["done"] or again["skipped"] != again["jobs"]:
+        failures.append(f"rerun of the full run was not a no-op: {again}")
+    audit = cmd_audit(full, run_b)
+    if not audit["n"] or audit["accuracy_a"] is None or audit["agreement_ab"] is None:
+        failures.append(f"audit incomplete: {audit}")
+    text = cmd_report(full, [run_a, run_b])
+    for needle in (
+        "Gate 3:",
+        "## Automated audit",
+        "replaced by this automated audit",
+        "## Budget and cost",
+        "Over-deletion on clean twins",
+    ):
+        if needle not in text:
+            failures.append(f"report lacks {needle!r}")
+    bad = [r for run in (run_a, run_b) for r in results_of(full, run) if not r["ok"]]
+    if bad:
+        failures.append(f"{len(bad)} failed jobs, first: {bad[0]['error']}")
+    print(
+        f"phase-b smoke {'FAIL' if failures else 'PASS'} seconds={time.monotonic() - t0:.0f}"
+    )
+    for f in failures:
+        print(f"  FAILED: {f}")
+    return 1 if failures else 0
+
+
+def parser():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("cmd", choices=("pilot", "full", "audit", "report", "smoke"))
+    ap.add_argument(
+        "--mock", action="store_true", help="run against mocknim (MOCK=1 in make)"
+    )
+    ap.add_argument(
+        "--run-id", help="pilot/full: run directory name; audit: the run to audit"
+    )
+    ap.add_argument(
+        "--runs", default="pilot,full", help="report: run ids, comma-separated"
+    )
+    ap.add_argument("--runs-dir", default="runs")
+    ap.add_argument("--index", default="data/cases/index.json")
+    ap.add_argument(
+        "--split",
+        choices=("dev", "heldout", "all"),
+        default="all",
+        help="full: which cases",
+    )
+    ap.add_argument(
+        "--n", type=int, default=0, help="cases (pilot default 40, full default all)"
+    )
+    ap.add_argument(
+        "--twins",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="add clean twins (full: on)",
+    )
+    ap.add_argument("--alerts", default=ALERTS)
+    ap.add_argument("--seeds", help="comma-separated (pilot 0,1,2; full 0)")
+    ap.add_argument("--model")
+    ap.add_argument("--parallel", type=int, default=8)
+    ap.add_argument("--minutes-per-call", type=float, default=15.0)
+    ap.add_argument("--max-calls", type=int, default=2500)
+    ap.add_argument("--max-hours", type=float, default=72.0)
+    ap.add_argument(
+        "--retry-failed",
+        action="store_true",
+        help="redo jobs whose result is ok: false",
+    )
+    ap.add_argument(
+        "--yes", action="store_true", help="confirm a run above the thresholds"
+    )
+    ap.add_argument("--deadline-s", type=float, default=900.0)
+    ap.add_argument("--judge-a")
+    ap.add_argument("--judge-b")
+    ap.add_argument("--audit-n", type=int, default=30)
+    ap.add_argument("--out", default="reports/results.md")
+    ap.add_argument("--price-in", type=float, default=0.0)
+    ap.add_argument("--price-out", type=float, default=0.0)
+    ap.add_argument("--seed", type=int, default=0, help="mocknim seed")
+    return ap
+
+
+def main(argv=None):
+    a = parser().parse_args(argv)
+    if a.cmd == "smoke":
+        a.runs_dir = tempfile.mkdtemp(prefix="phase-b-")
+    if a.twins is None:
+        a.twins = a.cmd == "full"
+    server = setup_env(a.mock or a.cmd == "smoke", a.seed)
+    try:
+        if a.cmd in ("pilot", "full"):
+            cmd_queue(a, a.cmd)
+        elif a.cmd == "audit":
+            cmd_audit(a, a.run_id or "full")
+        elif a.cmd == "report":
+            cmd_report(a, a.runs.split(","))
+        else:
+            return cmd_smoke(a)
+    finally:
+        if server:
+            server.shutdown()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

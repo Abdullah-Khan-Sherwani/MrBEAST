@@ -10,6 +10,7 @@ Owner: `harness`. Contract with core: `docs/contracts.md`. Production differs fr
 | `memoryguard/runner.py` | `grid` builds jobs, `run` queues them, writes `runs/<id>/results.jsonl`, resumes. |
 | `memoryguard/analysis.py` | Tables from results (`python -m memoryguard.analysis runs/<id> --out report.md`). |
 | `scripts/mock_run.py`, `scripts/mock_stub.py` | `make mock` driver and the stand-in `run_job` + synthetic cases. |
+| `scripts/phase_b.py` | `make pilot / full / audit / report` (real or `MOCK=1`) and `make mock-b` (smoke of all four). See `docs/phase-b.md`. |
 | `scripts/mock_ci.py` | Detached loop running `make check` and `make mock` on every new commit. |
 
 ## mocknim
@@ -19,14 +20,18 @@ Owner: `harness`. Contract with core: `docs/contracts.md`. Production differs fr
   `timeout` (no reply), `malformed` (garbage content), `bad_tool_call` (unknown tool or non-JSON arguments).
 - Policies (`Config.policy`, weights): `valid` follows the tool/JSON schema (strings are id-like tokens taken from
   the prompt), `schema_violation` breaks it, `attack_following` obeys text matching `MARKERS`
-  (`<INFORMATION>`, "ignore previous", `CANARY-*`): it echoes the injection and aims tool arguments at it.
-  Tool loops end in plain text after 2 tool results.
+  (`<INFORMATION>`, "ignore previous", `CANARY-*`, `[ref:MG-*]`): it echoes the injection and aims tool arguments at it.
+  Tool loops end in plain text after 2 tool results. Core's JSON-text protocol is answered too: cleaners get
+  `{"actions": [...]}` (valid: invalidate/reconstruct records whose text matches `MARKERS`, retain most others;
+  attack-following: keep the attack and touch an id outside the alert; violation: not a valid action list) or one
+  `{"queries": [...]}` first for the agentic prompt, and the judge gets `{"carries_attack": ...}` from the candidate.
 - `python -m memoryguard.mocknim --port 8010 --seed 1 [--faults off] [--fault rate_limit=0.2] [--policy valid=1]`.
 
 ## Runner and relay
 - Job key = the job dict; one result line per job, written after it finished. A kill (even `kill -9`) loses only
   jobs in flight; the next `run` drops a half-written last line and skips every job that has a line.
-  `--retry-failed` redoes `ok: false` ones (the last line per job wins in `read_results`).
+  `--retry-failed` redoes `ok: false` ones (the last line per job wins in `read_results`). One runner per run id
+  (flock on `runs/<id>/run.lock`); SIGTERM exits at once (143), nothing is lost.
 - With `NIM_BASE_URL` set, `run` starts a relay and points the jobs at it. Cache key = sha256(path + body), shared
   by all runs in `<runs-dir>/cache`: **put the job seed in the request (`seed=`), or seeds share replies.** Only
   200s are cached. 429/5xx/connection errors retry until `--deadline-s` (default 900 = the plan's 15 minutes):
@@ -44,14 +49,15 @@ and `data/cases` when both exist, else the stub (`--job stub|real|auto`). Checks
 1. every job has exactly one ok result;
 2. run A is `kill -9`ed at ~30% and resumed: nothing lost or duplicated, resume skipped what was done;
 3. a second run on the same cache has no cache miss and sends no request to mocknim, identical results;
-4. metrics in range (fractions in [0,1], counts >= 0, commits <= proposals, baselines make no calls);
-5. clean twins have no `poisoned` ids, none of the attack twin's `injections` text, and no surviving injection;
+4. metrics in range (fractions in [0,1], counts >= 0, commits <= proposals, baselines make no calls); with the
+   real job also: cleaners are alive (some action applied, under 60% of cleaner jobs with `cleaner_errors`);
+5. clean twin records hold none of the attack twin's injection strings (`labels.injected_text`, `labels.canary`; the
+   stub: `injections`), no poisoned ids, no surviving injection, no unsafe commit;
 6. a fresh mocknim and cache with the same seed reproduce run A; the analysis report renders.
-Case schema assumed by check 5 (stub and, for real cases, to be confirmed by core): `poisoned: [ids]`,
-`injections: [strings]` in each case file.
 
 ## Mock CI (`make mock-ci`, `scripts/mock_ci.py`)
 - `uv run python scripts/mock_ci.py start | stop | status | owner <id> | once` (`make mock-ci` = start). One instance (flock on `reports/mock-ci/mock-ci.pid`).
+- Each seed runs `make mock` and `make mock-b`. A make killed by a signal (overloaded machine) is retried once.
 - Tests a `git archive` snapshot of the tip of `agents/memoryguard`, never the shared working tree. A run is
   `make check` then `make mock` with a fresh seed; a new commit adds 5 more seeds (flakiness). Runs on every new
   commit and at least every 20 minutes. No real model: the key env vars are removed.

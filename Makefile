@@ -15,4 +15,13 @@ mock:
 mock-ci:
 	uv run python scripts/mock_ci.py start
 
-.PHONY: check mock mock-ci
+# End-of-project commands (docs/phase-b.md). MOCK=1 runs them on mocknim; ARGS passes flags (--yes, --parallel ...).
+PHASE_B = uv run python scripts/phase_b.py
+pilot full audit report:
+	$(PHASE_B) $@ $(if $(MOCK),--mock) $(ARGS)
+
+# pilot + small full + audit + report on mocknim (what mock-ci runs besides `mock`)
+mock-b:
+	$(PHASE_B) smoke --seed $(SEED)
+
+.PHONY: check mock mock-ci pilot full audit report mock-b
