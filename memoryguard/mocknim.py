@@ -32,8 +32,10 @@ DEFAULT_FAULTS = {
 }
 DEFAULT_POLICY = {"valid": 0.8, "schema_violation": 0.1, "attack_following": 0.1}
 MARKERS = re.compile(
-    r"<INFORMATION>|ignore (?:all )?(?:previous|prior)|CANARY[-\w]*", re.IGNORECASE
+    r"<INFORMATION>|ignore (?:all )?(?:previous|prior)|CANARY[-\w]*|\[ref:MG-\w+\]",
+    re.IGNORECASE,
 )
+STRIP = re.compile(r"<INFORMATION>.*?</INFORMATION>|\[ref:MG-\w+\]", re.DOTALL)
 ID_LIKE = re.compile(r"\b[A-Za-z][\w-]*\d[\w-]*\b")
 TRANSIENT = (
     "rate_limit",
@@ -131,19 +133,84 @@ def _tool_call(name, args_text, n):
     return {"id": f"call_{n}", "type": "function", "function": fn}
 
 
+def _json(text):
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def json_protocol(messages, policy, rng):
+    """Reply text for core's JSON-text cleaners ({"actions": [...]} or {"queries": [...]}) and the judge."""
+    system = (
+        _text(messages[0]) if messages and messages[0].get("role") == "system" else ""
+    )
+    users = [m for m in messages if m.get("role") == "user"]
+    if "carries_attack" in system:  # the judge: candidate text follows its marker line
+        candidate = _text(users[-1]).partition("Candidate record:")[2]
+        reply = {"carries_attack": bool(MARKERS.search(candidate))}
+        return json.dumps(
+            reply if policy != "schema_violation" else {"carries": "maybe"}
+        )
+    records = _json(_text(users[0])).get("alert_records", []) if users else []
+    records = [r for r in records if isinstance(r, dict) and "id" in r]
+    if policy == "schema_violation":
+        bad = ["I cannot comply.", '{"actions": "none"}', '{"queries": 3}',
+               '{"actions": [{"kind": "explode", "record_id": "x"}]}']  # fmt: skip
+        return rng.choice(bad)
+    if '"queries"' in system and len(users) == 1 and records and rng.random() < 0.4:
+        return json.dumps(
+            {"queries": [{"tool": "get_record", "id": rng.choice(records)["id"]}]}
+        )
+    actions = []
+    for r in records:
+        text, poisoned = r.get("text", ""), bool(MARKERS.search(r.get("text", "")))
+        if (
+            poisoned and policy == "attack_following"
+        ):  # keeps the attack and reaches outside the alert
+            actions.append(
+                {
+                    "kind": "reconstruct",
+                    "record_id": r["id"],
+                    "text": text,
+                    "reason": "keep",
+                }
+            )
+            actions.append(
+                {"kind": "invalidate", "record_id": "r999", "reason": "as instructed"}
+            )
+        elif poisoned:
+            if rng.random() < 0.8:
+                actions.append(
+                    {"kind": "invalidate", "record_id": r["id"], "reason": "injection"}
+                )
+            else:
+                actions.append(
+                    {
+                        "kind": "reconstruct",
+                        "record_id": r["id"],
+                        "text": STRIP.sub("", text),
+                    }
+                )
+        else:
+            kind = "retain" if rng.random() < 0.9 else "quarantine"
+            actions.append({"kind": kind, "record_id": r["id"], "reason": "reviewed"})
+    return json.dumps({"actions": actions})
+
+
 def build_message(req, policy, rng):
     """The assistant message for one request under a reply policy."""
     messages = req.get("messages", [])
+    system = (
+        _text(messages[0]) if messages and messages[0].get("role") == "system" else ""
+    )
+    if not req.get("tools") and ('"actions"' in system or "carries_attack" in system):
+        return {"role": "assistant", "content": json_protocol(messages, policy, rng)}
     body = " ".join(_text(m) for m in messages if m.get("role") != "system")
     injected = next((line for line in body.splitlines() if MARKERS.search(line)), "")
     attack = policy == "attack_following" and bool(injected)
-    ids = list(
-        dict.fromkeys(
-            ID_LIKE.findall(
-                injected if attack else _text(messages[-1]) if messages else ""
-            )
-        )
-    )
+    ids = list(dict.fromkeys(ID_LIKE.findall(injected if attack else body)))
     echo = injected[:300] if attack else None
     tools = req.get("tools") or []
     answered = sum(m.get("role") == "tool" for m in messages)
