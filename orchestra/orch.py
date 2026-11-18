@@ -577,7 +577,7 @@ def cmd_done(a):
 
 def cmd_pause(a):
     load(a.id)
-    update(a.id, lambda s: s.update(status="paused", armed=False))
+    update(a.id, lambda s: s.update(status="paused", armed_before_pause=bool(s.get("armed")), armed=False))
     print(f"{a.id} paused; its waker exits within {TICK_S}s. Resume: orch.py unpause {a.id}")
 
 
@@ -585,7 +585,7 @@ def cmd_unpause(a):
     st = load(a.id)
     if st.get("status") != "paused":
         die(f"{a.id} is {st.get('status')}, not paused")
-    update(a.id, lambda s: s.update(status="active", stall={}))
+    update(a.id, lambda s: s.update(status="active", stall={}, armed=bool(s.pop("armed_before_pause", False))))
     print(f"{a.id} active again; waker pid {ensure_waker(a.id)}. Its 20-minute check nudges interrupted workers.")
 
 
