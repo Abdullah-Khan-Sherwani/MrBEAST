@@ -575,6 +575,20 @@ def cmd_done(a):
     print(f"{a.id} marked done; its waker exits within {TICK_S}s")
 
 
+def cmd_pause(a):
+    load(a.id)
+    update(a.id, lambda s: s.update(status="paused", armed=False))
+    print(f"{a.id} paused; its waker exits within {TICK_S}s. Resume: orch.py unpause {a.id}")
+
+
+def cmd_unpause(a):
+    st = load(a.id)
+    if st.get("status") != "paused":
+        die(f"{a.id} is {st.get('status')}, not paused")
+    update(a.id, lambda s: s.update(status="active", stall={}))
+    print(f"{a.id} active again; waker pid {ensure_waker(a.id)}. Its 20-minute check nudges interrupted workers.")
+
+
 def cmd_status(a):
     for p in sorted((RT / "state").glob("*.json")):
         s = read_json(p) or {}
@@ -614,7 +628,9 @@ def main(argv=None):
                        ("waker", "internal: the wake-up loop started by register/idle"),
                        ("due", "Orca automation precheck: exit 0 only if <id> must be revived"),
                        ("resume", "print what is needed to continue after a wake"),
-                       ("done", "mark <id> finished; its waker exits")]:
+                       ("done", "mark <id> finished; its waker exits"),
+                       ("pause", "stop <id>'s waker for now (no wakes, no nudges)"),
+                       ("unpause", "make a paused <id> active again and restart its waker")]:
         sub.add_parser(name, help=text).add_argument("id")
     p = sub.add_parser("signal", help="wake <id> at its next tick (scripts, long jobs, other orchestrators)")
     p.add_argument("id")

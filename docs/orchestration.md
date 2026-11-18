@@ -26,6 +26,9 @@ a sub-orchestrator costs a whole extra agent context. Orca allows nesting depth 
 - `orch idle <id>`: refuses until the state file has all sections and was saved since you last idled or were woken; then arms the waker.
 - `orch resume <id>`: state + wake reasons + assignment status + unread mail count.
 - `orch signal <id> <reason>`: wake an orchestrator from any script or job. `orch done <id>`: scope finished. `orch status`: overview.
+- Pause everything: disable the automation (`orca automations edit <id> --disabled`), `orch pause <id>` for each
+  orchestrator, `uv run python scripts/mock_ci.py stop`, then `orca terminal send --terminal <h> --interrupt` for each
+  working agent. Resume: `orch unpause <id>` (the 20-minute check then nudges interrupted workers), re-enable both.
 
 ## Lifecycle
 1. `orch register`; write the state file sections: Plan, Completed, Pending, Progress, Next on wake.
