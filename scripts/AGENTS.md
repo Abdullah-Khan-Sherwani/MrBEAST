@@ -33,3 +33,4 @@ adapter) and `docs/orchestration.md` (detached jobs); there is no `scripts/docs/
 - AgentDojo logs (`runs/**/agentdojo/`) contain injection text and model output: git-ignored, never printed,
   never bulk-read. Scripts and reports print counts and aggregates only.
 - The API key is never printed or logged; errors name the variable only.
+- Model calls go through `memoryguard.llm.client()`; `load_env` exports the NIM env vars for it.

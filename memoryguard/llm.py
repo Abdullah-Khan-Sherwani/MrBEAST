@@ -17,9 +17,9 @@ def _env(name: str) -> str:
     return value
 
 
-def client() -> openai.OpenAI:
+def client(**kw) -> openai.OpenAI:
     return openai.OpenAI(
-        base_url=_env("NIM_BASE_URL"), api_key=_env("NIM_PROXY_API_KEY")
+        base_url=_env("NIM_BASE_URL"), api_key=_env("NIM_PROXY_API_KEY"), **kw
     )
 
 

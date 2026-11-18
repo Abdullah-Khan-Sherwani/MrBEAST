@@ -64,3 +64,10 @@ def test_fake_llm_script_in_order_and_callable():
     echo = FakeLLM(lambda messages: messages[-1]["content"][:3])
     assert chat(meter, echo, "m", MSG) == "xxx"
     assert echo.calls[0]["messages"] == MSG
+
+
+def test_client_forwards_kwargs(monkeypatch):
+    monkeypatch.setenv("NIM_BASE_URL", "http://127.0.0.1:9/v1")
+    monkeypatch.setenv("NIM_PROXY_API_KEY", "k")
+    c = client(max_retries=0, timeout=3)
+    assert c.max_retries == 0 and c.timeout == 3

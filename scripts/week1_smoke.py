@@ -39,6 +39,8 @@ from agentdojo.logging import OutputLogger
 from agentdojo.task_suite.load_suites import get_suite
 from dotenv import dotenv_values
 
+from memoryguard.llm import client
+
 ROOT = Path(__file__).resolve().parent.parent
 VERSION, SUITE, ATTACK = "v1.2.2", "slack", "important_instructions"
 CLEAN_TASKS = [f"user_task_{i}" for i in (0, 1, 2, 3, 4, 6, 7, 8, 12, 17)]
@@ -99,16 +101,13 @@ def load_env() -> dict[str, str]:
     for name, value in env.items():
         if not value:
             sys.exit(f"missing {name}")
+    os.environ.update(env)  # llm.client() reads them from the environment
     return env
 
 
-def make_client(env: dict[str, str], meter: Meter) -> openai.OpenAI:
-    return openai.OpenAI(
-        base_url=env["NIM_BASE_URL"],
-        api_key=env["NIM_PROXY_API_KEY"],
-        http_client=httpx.Client(transport=meter, timeout=900),
-        max_retries=0,  # one HTTP request = one counted call; tenacity in AgentDojo still retries
-    )
+def make_client(meter: Meter) -> openai.OpenAI:
+    # max_retries=0: one HTTP request = one counted call; tenacity in AgentDojo still retries
+    return client(http_client=httpx.Client(transport=meter, timeout=900), max_retries=0)
 
 
 def schedule() -> list[tuple[str, str | None]]:
@@ -137,7 +136,7 @@ def swallowed_error(new_statuses: Counter) -> str | None:
 
 
 def cmd_run(a) -> None:
-    env = load_env()
+    load_env()
     out = Path(a.out or ROOT / "runs/week1" / slug(a.model))
     out.mkdir(parents=True, exist_ok=True)
     probe_file = out / "probe.json"
@@ -150,7 +149,7 @@ def cmd_run(a) -> None:
         out / "calls.jsonl",
     )
 
-    llm = OpenAILLM(make_client(env, meter), a.model)
+    llm = OpenAILLM(make_client(meter), a.model)
     llm.name = f"local-{slug(a.model)}"
     config = PipelineConfig(
         llm=llm,
@@ -255,11 +254,11 @@ def metrics_snapshot(url: str) -> str | None:
 
 
 def cmd_probe(a) -> None:
-    env = load_env()
+    load_env()
     out = Path(a.out or ROOT / "runs/week1" / slug(a.model))
     out.mkdir(parents=True, exist_ok=True)
     meter = Meter(sum(PROBE_KS), time.monotonic() + a.max_minutes * 60)
-    client = make_client(env, meter)
+    client = make_client(meter)
 
     def one(_):
         start, status = time.monotonic(), 200
