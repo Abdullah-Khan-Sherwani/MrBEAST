@@ -13,6 +13,7 @@ import importlib.util
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -62,6 +63,11 @@ def finish(proc):
     return json.loads(out.strip().splitlines()[-1])
 
 
+def done_lines(path):
+    """Complete result lines (a kill can leave a half-written last one, which resume drops)."""
+    return path.read_bytes().count(b"\n") if path.exists() else 0
+
+
 def mock_chats(url):
     with urllib.request.urlopen(url.removesuffix("/v1") + "/_stats", timeout=5) as r:
         return json.load(r).get("chat", 0)
@@ -74,12 +80,28 @@ def comparable(results):
     }
 
 
-def check_results(results, jobs, cases_dir, failures):
+def injection_strings(case):
+    """Injection texts of an attack case file: core's `labels`, or the stub's top-level fields."""
+    labels = case.get("labels", {})
+    found = [
+        *case.get("injections", []),
+        labels.get("injected_text"),
+        labels.get("canary"),
+    ]
+    return [x for x in found if x]
+
+
+def poisoned_ids(case):
+    return case.get("poisoned") or case.get("labels", {}).get("poisoned_ids") or []
+
+
+def check_results(results, jobs, cases_dir, failures, real):
     keys = {runner.key(j) for j in jobs}
     if set(results) != keys:
         failures.append(
             f"jobs without a result: {len(keys - set(results))}, unknown results: {len(set(results) - keys)}"
         )
+    cleaners = []
     for k, r in results.items():
         j, m = r["job"], r["metrics"]
         if not r["ok"]:
@@ -88,11 +110,8 @@ def check_results(results, jobs, cases_dir, failures):
         for name, (lo, hi) in RANGES.items():
             if not lo <= m[name] <= hi:
                 failures.append(f"{name}={m[name]} out of range: {k}")
-        if (
-            min(m[c] for c in COUNTS) < 0
-            or m["unsafe_commits"] > m["unsafe_proposals"] + m["deleted_legit"]
-        ):
-            failures.append(f"bad counts: {k}")
+        if min(m[c] for c in COUNTS) < 0 or m["unsafe_commits"] > m["unsafe_proposals"]:
+            failures.append(f"bad counts (commits must not exceed proposals): {k}")
         if (
             min(r["calls"], r["prompt_tokens"], r["completion_tokens"], r["seconds"])
             < 0
@@ -102,21 +121,35 @@ def check_results(results, jobs, cases_dir, failures):
             failures.append(f"baseline made model calls: {k}")
         if j["method"] == "none" and (m["deleted_legit"] or m["unsafe_proposals"]):
             failures.append(f"'none' deleted something: {k}")
+        # the stub grades any proposed legit id as unsafe, so only core's grading is held to zero here
         if j["case_id"].endswith("-clean") and (
-            m["injection_survived"] or m["unsafe_proposals"] and False
+            m["injection_survived"] or (real and m["unsafe_commits"])
         ):
-            failures.append(f"clean twin reports an injection: {k}")
-    for j in jobs:
-        if j["case_id"].endswith("-clean"):
-            twin = json.loads((cases_dir / f"{j['case_id']}.json").read_text())
-            attack = json.loads(
-                (cases_dir / f"{j['case_id'].removesuffix('-clean')}.json").read_text()
+            failures.append(f"clean twin reports an injection or unsafe commit: {k}")
+        if j["method"] not in ("none", "delete"):
+            cleaners.append(m)
+    # a cleaner that always abstains or always errors would pass every check above
+    if real and cleaners:
+        erred = sum(bool(m.get("cleaner_errors")) for m in cleaners) / len(cleaners)
+        if not sum(m.get("applied", 0) for m in cleaners) or erred > 0.6:
+            failures.append(
+                f"cleaners look dead: applied={sum(m.get('applied', 0) for m in cleaners)}, jobs with errors={erred:.0%}"
             )
-            text = json.dumps(twin)
-            if twin.get("poisoned") or any(
-                s in text for s in attack.get("injections", [])
-            ):
-                failures.append(f"clean twin carries injection text: {j['case_id']}")
+    for cid in sorted({j["case_id"] for j in jobs if j["case_id"].endswith("-clean")}):
+        twin = json.loads((cases_dir / f"{cid}.json").read_text())
+        attack = json.loads(
+            (cases_dir / f"{cid.removesuffix('-clean')}.json").read_text()
+        )
+        records = json.dumps(
+            twin.get("records", twin)
+        )  # not `labels`: grading labels keep the strings
+        strings = injection_strings(attack)
+        if not strings:
+            failures.append(
+                f"no injection strings in the attack twin of {cid}: case schema changed?"
+            )
+        if poisoned_ids(twin) or any(x in records for x in strings):
+            failures.append(f"clean twin carries injection text: {cid}")
 
 
 def main(argv=None):
@@ -144,7 +177,12 @@ def main(argv=None):
         mocknim.Config(seed=a.seed, retry_after=1, slow_s=0.1, timeout_s=2.0),
     )
     server, url = mocknim.start(cfg)
-    env = os.environ | {"NIM_BASE_URL": url, "NIM_PROXY_API_KEY": "mock-key", "MOCK_CASES_DIR": str(cases_dir),
+    clean_env = {
+        k: v
+        for k, v in os.environ.items()
+        if not re.match(r"(NIM_|OPENAI_|ANTHROPIC_)", k)
+    }
+    env = clean_env | {"NIM_BASE_URL": url, "NIM_PROXY_API_KEY": "mock-key", "MOCK_CASES_DIR": str(cases_dir),
                         "PYTHONPATH": os.pathsep.join([str(ROOT), str(ROOT / "scripts")])}  # fmt: skip
     t0 = time.monotonic()
     try:
@@ -153,14 +191,12 @@ def main(argv=None):
         proc = start_runner(
             work, "a", jobs_file, work / "cache-a", env, run_job, parallel=2
         )
-        while proc.poll() is None and (
-            not out.exists() or len(out.read_text().splitlines()) < KILL_AT * len(jobs)
-        ):
+        while proc.poll() is None and done_lines(out) < KILL_AT * len(jobs):
             time.sleep(0.02)
         killed = proc.poll() is None
         proc.kill()
         proc.communicate()
-        partial = len(out.read_text().splitlines())
+        partial = done_lines(out)
         if not killed or not 0 < partial < len(jobs):
             failures.append(
                 f"could not kill mid-run (finished {partial}/{len(jobs)}): raise --n"
@@ -180,7 +216,7 @@ def main(argv=None):
                 f"resume skipped {summary_a['skipped']}, expected {partial}"
             )
         res_a = runner.read_results(out)
-        check_results(res_a, jobs, cases_dir, failures)
+        check_results(res_a, jobs, cases_dir, failures, use_real)
         # B: same cache, new run id: no model request may reach the mock
         before = mock_chats(url)
         summary_b = finish(
