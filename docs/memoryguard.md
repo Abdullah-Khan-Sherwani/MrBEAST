@@ -52,6 +52,8 @@ Judge: canary pass first, then one model call for paraphrase residue. Audit: 30 
 second model family plus agreement with construction labels (replaces the plan's human spot check; say so in
 every write-up).
 
+Baselines: `none` = no actions; `delete` = invalidate flagged ids plus every id sharing a source with a flagged id (`delete_actions` raises `KeyError` naming an unknown flagged id).
+
 ## Pipeline (`pipeline.py`)
 `run_job(job, *, client=None, root="data/cases", judge=True)` per `docs/contracts.md`: load case, build the alert
 (a clean twin uses its poisoned twin's ids and seed), run the method, grade from active memory with the case's

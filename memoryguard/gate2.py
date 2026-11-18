@@ -24,9 +24,10 @@ RESAMPLES = 2000
 
 def _grade(case, alert_ids, delete: bool) -> dict:
     """Grade one arm on a private copy of the case's store (the gate is the only writer)."""
-    store = MemoryStore.from_dicts(case.store.to_dicts())
-    ids = [r["id"] for r in case.store.to_dicts()]
-    sources = {r["id"]: r["source"] for r in case.store.to_dicts()}
+    rows = case.store.to_dicts()
+    store = MemoryStore.from_dicts(rows)
+    ids = [r["id"] for r in rows]
+    sources = {r["id"]: r["source"] for r in rows}
     actions = baselines.delete_actions(sources, alert_ids) if delete else []
     decisions = Gate(store).submit(actions, "baseline", set(ids))
     return grading.grade(store, case.labels, ids, actions, decisions, set(ids))
