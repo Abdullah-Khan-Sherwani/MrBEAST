@@ -10,6 +10,9 @@ adapter) and `docs/orchestration.md` (detached jobs); there is no `scripts/docs/
 | `week1_smoke.py` | `probe` (parallelism k=1,2,4,8, ~15 calls) and `run` (clean + attack runs, interleaved). |
 | `week1_report.py` | Aggregates `runs/week1/*/` into `reports/week1-gate.md` (<= 60 lines): table, Gate 1, budget, Part 7 fallbacks. Rules are in its docstring. |
 | `week1_launch.sh` | Detached launcher: probe + run per model sequentially, report, then `orch.py signal` to `$ORCH_SIGNAL_TARGET` (default `main`). |
+| `mock_run.py`, `mock_ci.py`, `mock_stub.py` | Local mock workflows and CI stub. |
+| `phase_b.py` | Budgeted pilot, full run, audit, and report entry points. |
+| `recovery_smoke.py` | Fixed inert records for live recovery checks through nim-proxy. |
 
 ## Run
 - Real run (spends the Week 1 budget of ~1,500 calls; only the orchestrator starts it): `scripts/week1_launch.sh`.

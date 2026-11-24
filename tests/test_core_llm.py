@@ -71,3 +71,15 @@ def test_client_forwards_kwargs(monkeypatch):
     monkeypatch.setenv("NIM_PROXY_API_KEY", "k")
     c = client(max_retries=0, timeout=3)
     assert c.max_retries == 0 and c.timeout == 3
+
+
+def test_transport_defaults_and_seed(monkeypatch):
+    monkeypatch.setenv("NIM_BASE_URL", "http://127.0.0.1:9/v1")
+    monkeypatch.setenv("NIM_PROXY_API_KEY", "test-key")
+    with client() as transport:
+        assert transport.max_retries == 0 and transport.timeout > 900
+    llm = FakeLLM(["a", "b"])
+    meter = Meter(seed=42)
+    chat(meter, llm, "m", MSG)
+    chat(meter, llm, "m", MSG, seed=11)
+    assert [call["seed"] for call in llm.calls] == [42, 11]

@@ -9,13 +9,14 @@ class FakeLLM:
         self.calls = []
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
 
-    def _create(self, model, messages, max_tokens=None, temperature=None):
+    def _create(self, model, messages, max_tokens=None, temperature=None, seed=None):
         self.calls.append(
             {
                 "model": model,
                 "messages": messages,
                 "max_tokens": max_tokens,
                 "temperature": temperature,
+                "seed": seed,
             }
         )
         text = self._script(messages) if callable(self._script) else self._script.pop(0)
