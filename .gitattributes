@@ -1,0 +1,7 @@
+# Normalize all text to LF so dataset sha256 hashes and shell scripts are
+# identical on every platform. Windows checkouts must not rewrite line endings.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.pdf binary
+*.zip binary
