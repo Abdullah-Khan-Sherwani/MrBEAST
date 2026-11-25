@@ -1,6 +1,6 @@
 {"models": [
-{"id": "openai/gpt-oss-20b", "why": "OpenAI open-weight 20B, native function calling by design; small/fast; in public NIM listing (card tool flag UNVERIFIED)"},
-{"id": "mistralai/mistral-large-4-1t-a52b", "why": "Mistral family, large MoE (52B active), function calling is a Mistral Large feature; in public NIM listing, slower (card flag UNVERIFIED)"},
-{"id": "nvidia/nemotron-3.5-lightning-30b-a3b", "why": "NVIDIA family, 30B MoE with 3B active so fast; Nemotron line targets agentic tool use; in public listing (card flag UNVERIFIED)"}
+{"id": "nvidia/nemotron-3.5-lightning-30b-a3b", "why": "NVIDIA family, 30B MoE with 3B active so fast; Nemotron line targets agentic tool use; native tool calls verified through nim-proxy 2026-11-24"},
+{"id": "minimaxai/minimax-m3.1-flash", "why": "MiniMax flash model, low latency; native tool calls verified through nim-proxy 2026-11-24"},
+{"id": "mistralai/mistral-large-4-1t-a52b", "why": "Mistral family, large MoE (52B active); function calling is a Mistral Large feature; native tool calls verified through nim-proxy 2026-11-24, slower"}
 ],
-"reserve": ["nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", "nvidia/nemotron-3-ultra-550b-a55b"]}
+"reserve": ["nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", "meta/muse-glimmer-30b", "z-ai/glm-5.3-flash"]}

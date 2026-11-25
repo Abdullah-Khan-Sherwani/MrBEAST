@@ -13,6 +13,8 @@ Evidence is from the 0.1.35 wheel (`agentdojo/...`). Nothing here was run; nothi
 
 ## Load `.env` safely (path has a space)
 `cd "/path/ComSec Project" && set -a && . ./.env && set +a` (quote the path; never `echo` the key).
+On Windows the file must use LF line endings: a CRLF `.env` makes the shell-sourced URL end in `\r`
+and every call fails with `InvalidURL`. `.gitattributes` keeps tracked files LF; a local `.env` is untracked.
 Env: `OPENAI_BASE_URL=$NIM_BASE_URL OPENAI_API_KEY=$NIM_PROXY_API_KEY`.
 
 ## Parallelism
@@ -26,7 +28,11 @@ nim-proxy UI at http://localhost:8000 shows request history; `docker compose log
 ## Shortlist (also `scripts/week1_models.json`)
 | Model ID | Why |
 |---|---|
-| openai/gpt-oss-20b | native function calling, small/fast |
-| mistralai/mistral-large-4-1t-a52b | Mistral family, tool use, slow |
-| nvidia/nemotron-3.5-lightning-30b-a3b | 3B active, fast, agentic |
-IDs verified present in the public `integrate.api.nvidia.com/v1/models` listing. Public cards state Function Calling: Supported for the three (per review); free-tier access UNVERIFIED. Reserve: nvidia/nemotron-3-nano-omni-30b-a3b-reasoning, nvidia/nemotron-3-ultra-550b-a55b.
+| nvidia/nemotron-3.5-lightning-30b-a3b | 3B active, fastest measured, agentic |
+| minimaxai/minimax-m3.1-flash | low-latency flash model, tool calls |
+| mistralai/mistral-large-4-1t-a52b | Mistral family, tool use, slower |
+
+Verified 2026-11-24 through nim-proxy: all three are in `/v1/models` and returned a native
+`tool_calls` response. `openai/gpt-oss-20b` from the original shortlist is no longer served with
+these keys and was replaced. Reserve (listed, tool support unverified): nvidia/nemotron-3-nano-omni-30b-a3b-reasoning,
+meta/muse-glimmer-30b, z-ai/glm-5.3-flash.
