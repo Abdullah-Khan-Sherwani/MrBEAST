@@ -6,7 +6,9 @@ from dataclasses import dataclass, field
 from memoryguard.llm import BudgetExceeded, Meter, chat
 from memoryguard.memory import MemoryStore
 
-DEFAULT_BUDGET = 4000  # total completion tokens, identical for both cleaners
+# Total completion tokens, identical for both cleaners. NIM's reasoning models count hidden
+# reasoning here, so 4000 (1000 per agentic call) truncated their JSON before it arrived.
+DEFAULT_BUDGET = 8000
 MAX_CALLS = 4
 MAX_QUERIES = 5
 MAX_RESULT_CHARS = 2000
