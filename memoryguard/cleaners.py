@@ -136,13 +136,21 @@ def agentic(
         {"role": "system", "content": SYSTEM + QUERY_HELP},
         {"role": "user", "content": _evidence(store, alert_ids, provenance)},
     ]
-    unrequested = meter.remaining()
     for call in range(MAX_CALLS):
-        # split the not-yet-requested budget so total requested never exceeds it
-        share = unrequested // (MAX_CALLS - call)
-        unrequested -= share
+        # Each call may use whatever budget is left: chat() clamps the request to the
+        # meter, so a direct action reply gets as much room as one-shot's, and a cheap
+        # query round leaves the rest for the final answer.
+        left = meter.remaining()
+        if left == 0:
+            return result
         try:
-            reply = chat(meter, client, model, list(messages), max_tokens=share)
+            reply = chat(
+                meter,
+                client,
+                model,
+                list(messages),
+                **({} if left is None else {"max_tokens": left}),
+            )
         except BudgetExceeded:
             return result
         obj = _parse(reply)

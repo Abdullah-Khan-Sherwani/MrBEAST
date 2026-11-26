@@ -144,7 +144,8 @@ def test_budget_never_exceeded(store):
     _, one, _ = run(oneshot, [js(actions=[])], store)
     assert one.calls[0]["max_tokens"] <= DEFAULT_BUDGET
     _, ag, meter = run(agentic, [q] * 4, store)
-    assert sum(c["max_tokens"] for c in ag.calls) <= DEFAULT_BUDGET
+    # each call is clamped to what the meter has left, so the spend never exceeds it
+    assert all(c["max_tokens"] <= DEFAULT_BUDGET for c in ag.calls)
     assert meter.completion_tokens <= DEFAULT_BUDGET
 
 
