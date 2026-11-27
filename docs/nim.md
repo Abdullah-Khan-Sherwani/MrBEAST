@@ -25,6 +25,23 @@ nim-proxy UI at http://localhost:8000 shows request history; `docker compose log
 - Retries/timeouts may exceed the OpenAI SDK default.
 - A model without tool support should return 4xx (UNVERIFIED); use the reserve list.
 
+## Cleaner model and budget (measured 2026-11-25/26)
+Gate 1 only needs one model that handles tools; the cleaners need one that returns a parseable
+`{"actions": [...]}` object, which is a different test. Probed on three cases at the pilot alert:
+- `minimaxai/minimax-m3.1-flash` returns actions and queries every time; used for pilot and full.
+- `nvidia/nemotron-3.5-lightning-30b-a3b` works one-shot but its agentic replies need ~2-4k tokens.
+- `mistralai/mistral-large-4-1t-a52b` timed out at 150-300 s; `stepfun-ai/step-5-preview` failed
+  1-2 of 3; `gemma`, `glm`, `muse-glimmer`, `kimi` are 404/410/timeout through this key.
+
+Two budget rules keep the comparison fair and both cleaners inside 8000 completion tokens
+(`memoryguard/cleaners.py`):
+1. 1000-token per-call shares truncated NIM reasoning models before their JSON; one-shot gets the
+   whole 8000 and agentic now passes the remaining budget to every call (`chat()` clamps it to the
+   meter). Query replies are short, so the final answer keeps ~6-7k.
+2. Signed-in fixed-quarter shares are the failure to avoid: a first agentic call capped at
+   budget/4 ended with no actions in 17% of cases, and those cases accounted for every agentic
+   injection that "survived" in the pre-fix pilot (`runs/pilot3`, git-ignored). See the `799f5f2` commit.
+
 ## Shortlist (also `scripts/week1_models.json`)
 | Model ID | Why |
 |---|---|
