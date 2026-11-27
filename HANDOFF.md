@@ -31,7 +31,8 @@ except a last review pass that is still open (see "Left").
 - **Automated audit:** 30 items, two judge families (`minimax-m3.1-flash` vs `nemotron-3.5-lightning`),
   accuracy 1.00 each, agreement 1.00, no errors (`runs/full/audit.json`).
 - **Mock CI: green**, 5 seeds, including the end-of-project commands (`reports/mock-ci/STATUS.md`).
-  `reports/results.md` is generated from `runs/pilot4` and `runs/full`.
+  `reports/results.md` is generated from `runs/pilot4` and `runs/full`; reproduce with
+  `make report ARGS="--runs pilot4,full --gate-run pilot4"`.
 
 ## Quick start (fresh clone)
 1. Python 3.12 and [uv](https://docs.astral.sh/uv/): `uv sync`, then `make check` (lint + about 250 tests).
