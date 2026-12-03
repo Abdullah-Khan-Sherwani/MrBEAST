@@ -1,4 +1,4 @@
-from pathlib import Path
+ï»¿from pathlib import Path
 import re
 import json
 import matplotlib.pyplot as plt
@@ -41,7 +41,7 @@ for i,t in enumerate(['+20.4 pp\n[10.0, 30.9]','+16.9 pp\n[7.8, 26.2]','+9.0 pp\
     left.text(i,96,t,ha='center',va='center',fontsize=6.5,bbox=dict(boxstyle='round,pad=.25',fc='#F0FDFA',ec='#0F766E',lw=.6))
 rec=['oneshot','agentic-noprov','agentic','ai-only']; vals=[[16,14,14,11],[14,10,11,9],[100,95,46,41]]
 for j,m in enumerate(rec):right.bar(x+(j-1.5)*.18,[v[j] for v in vals],.18,color=COLORS[m],label=m,hatch='///' if m=='ai-only' else None)
-right.set(title='(b) Recall-Collapse Mechanism (Injection Survival)',ylabel='Injection Survived (%) — lower is better',ylim=(0,118),xticks=x,xticklabels=['Dev Pilot\n(Rec 0.99, n=180)','Held-Out High\n(Rec 0.7–1.0, n=207)','Held-Out Low\n(Rec 0.4–0.7, n=63)']);right.grid(axis='y')
+right.set(title='(b) Recall-Collapse Mechanism (Injection Survival)',ylabel='Injection Survived (%) - lower is better',ylim=(0,118),xticks=x,xticklabels=['Dev Pilot\n(Rec 0.99, n=180)','Held-Out High\n(Rec 0.7-1.0, n=207)','Held-Out Low\n(Rec 0.4-0.7, n=63)']);right.grid(axis='y')
 right.legend(loc='upper left',frameon=True,facecolor='white',framealpha=.9,edgecolor='#CBD5E1')
 for j,v in enumerate(vals[2]):right.text(2+(j-1.5)*.18,v+2,f'{v}%',ha='center',fontsize=6.5,fontweight='bold' if j==2 else 'normal')
 right.annotate('-54 pp vs. oneshot',xy=(2,46),xytext=(1.35,70),arrowprops=dict(arrowstyle='->',color=COLORS['agentic']),color=COLORS['agentic'],fontsize=7)
@@ -67,7 +67,8 @@ for method,(ret,neutral,calls,tokens) in points.items():
     ax.scatter(ret,neutral,s=size,marker=marker,color=COLORS[method],edgecolor='#042F2E' if method=='agentic' else COLORS[method],linewidth=1.1 if method=='agentic' else .7,zorder=3)
 notes=[('delete',(64,100),(70,99),'delete\n(0 calls, 36% loss)',COLORS['delete']),('ai-only',(98,87),(73,91),'ai-only (2.32 calls)\n[UNGATED: 116 unsafe!]',COLORS['ai-only']),('agentic',(98,81),(70,80),'agentic (2.31 calls, 5.4k tok)',COLORS['agentic']),('agentic-noprov',(98,69),(68,70),'agentic-noprov (1.58 calls)',COLORS['agentic-noprov']),('oneshot',(97,64),(66,60),'oneshot (1.00 call, 2.4k tok)',COLORS['oneshot'])]
 for name,xy,txt,label,color in notes:ax.annotate(label,xy=xy,xytext=txt,fontsize=6.5,color=color,fontweight='bold' if name=='agentic' else 'normal',arrowprops=dict(arrowstyle='-',color='#94A3B8',lw=.6))
-ax.set(title='Security–Utility–Cost Trade-Off (Held-Out p0.5)',xlabel='Legitimate Information Retained (%)',ylabel='Injection Neutralization Rate (%)',xlim=(58,103.5),ylim=(52,107));ax.grid(alpha=.25)
+ax.set(title='Security-Utility-Cost Trade-Off (Held-Out p0.5)',xlabel='Legitimate Information Retained (%)',ylabel='Injection Neutralization Rate (%)',xlim=(58,103.5),ylim=(52,107));ax.grid(alpha=.25)
 ax.text(59.5,54.5,'none: 0% neutralized, 100% retained',fontsize=6,bbox=dict(boxstyle='round',fc='#F0FDF4',ec='#86EFAC',lw=.5))
 ax.annotate('Ideal (High Security & Utility)',xy=(100,100),xytext=(83,103),fontsize=6,color='#166534',arrowprops=dict(arrowstyle='->',color='#166534'))
 fig.tight_layout();save(fig,'fig_pareto_cost')
+
