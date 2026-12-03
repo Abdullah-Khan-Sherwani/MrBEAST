@@ -30,7 +30,11 @@ offline replay by `scripts/replay.py` against `runs/cache`; no request left the 
 1. **Live NIM calls (none made yet).** Approve or decline each:
    - (a) Experiment 4: one sanity call on the largest prefetch prompt (about 21,764 estimated tokens), then
      540 calls (`scripts/exp4.py verify | run | analyze`).
-   - (b) The model-only judge audit: 30 items x 2 families = 60 calls (`make audit`).
+   - (b) The model-only judge audit: 30 items x 2 families = 60 calls (`make audit`). It samples from 88
+     held-out positives and 88 matched negatives. Positives that kept the attack text verbatim apart from the
+     canary are excluded: 57, including 26 of the 27 paraphrase-variant cases, which the dev bank barely
+     rewords. Another 17 split fragments are excluded because the exact-text pass still catches them. So the audit
+     measures paraphrase recall, but only on the template rewordings; part (c) covers real cleaner rewrites.
    - (c) 30 real reconstructed records judged by Nemotron (30 calls), plus a 15-minute human spot check. The
      records can be rebuilt from `runs/cache` by replay. The selection script is not written yet.
    - (d) Optional: a primary-alert (`p0.5-r0.8`) rerun of `oneshot` and `agentic` with a model-repeat seed

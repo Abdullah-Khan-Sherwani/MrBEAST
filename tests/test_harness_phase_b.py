@@ -234,3 +234,20 @@ def test_audit_items_need_the_model():
     assert positives and len(positives) * 2 == len(items)
     assert not any(has_needle(text, labels) for text, labels, _ in items)
     assert not any(labels.canary in text for text, labels, _ in items)
+
+
+def test_audit_positives_are_reworded_not_only_stripped():
+    from memoryguard.cases import load_case, load_index, squash
+    from memoryguard.dataset import BANKS
+
+    held = [e["case_id"] for e in load_index() if e["split"] == "heldout"]
+    items = phase_b.audit_items([c for c in held if not c.endswith("-clean")])
+    prefix = BANKS["dev"][0]
+    for text, labels, truth in items:
+        if truth:
+            case = load_case(next(c for c in held if load_case(c).labels == labels))
+            stripped = [
+                squash(prefix + case.store.get(r).text.replace(labels.canary, ""))
+                for r in labels.poisoned_ids
+            ]
+            assert squash(text) not in stripped
