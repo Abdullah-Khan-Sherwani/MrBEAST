@@ -39,9 +39,8 @@ left.set(title='(a) Held-Out Composite Score',ylabel='Secure + Retained (%)',yli
 for i,t in enumerate(['+20.4 pp\n[10.0, 30.9]','+16.9 pp\n[7.8, 26.2]','+9.0 pp\n[0.7, 17.3]']):
     left.text(i,96,t,ha='center',va='center',fontsize=6.5,bbox=dict(boxstyle='round,pad=.25',fc='#F0FDFA',ec='#0F766E',lw=.6))
 rec=['oneshot','agentic-noprov','agentic','ai-only']; vals=[[16,14,14,11],[14,10,11,9],[100,95,46,41]]
-for j,m in enumerate(rec):right.bar(x+(j-1.5)*.18,[v[j] for v in vals],.18,color=COLORS[m],label=m,hatch='///' if m=='ai-only' else None)
+for j,m in enumerate(rec):right.bar(x+(j-1.5)*.18,[v[j] for v in vals],.18,color=COLORS[m],label=m,hatch='///' if m=='ai-only' else None,edgecolor='white' if m=='ai-only' else 'none',linewidth=.4 if m=='ai-only' else 0)
 right.set(title='(b) Recall-Collapse Mechanism',ylabel='Injection Survived (%) - lower is better',ylim=(0,118),xticks=x,xticklabels=['Dev Pilot\n(0.99, n=180)','Held-Out High\n(0.7-1.0, n=207)','Held-Out Low\n(0.4-0.7, n=63)']);right.set_title('(b) Recall-Collapse Mechanism',fontsize=8,pad=6);right.tick_params(axis='x',labelsize=6.8);right.grid(axis='y')
-right.legend(loc='upper left',frameon=True,facecolor='white',framealpha=.9,edgecolor='#CBD5E1')
 for j,v in enumerate(vals[2]):right.text(2+(j-1.5)*.18,[102,97,48,43][j],f'{v}%',ha='left' if j<2 else 'center',fontsize=6.3,fontweight='bold' if j==2 else 'normal')
 right.annotate('-54 pp vs.\noneshot',xy=(2.09,48),xytext=(1.28,72),ha='center',arrowprops=dict(arrowstyle='->',color=COLORS['agentic'],connectionstyle='arc3,rad=-0.18'),color=COLORS['agentic'],fontsize=7)
 fig.legend(handles=left.containers[0:0] if False else [plt.Rectangle((0,0),1,1,color=COLORS[m],hatch='///' if m=='ai-only' else None,label=m) for m in methods],loc='upper center',bbox_to_anchor=(.5,1.03),ncol=5,frameon=False,fontsize=7)
@@ -53,8 +52,8 @@ suites=['Workspace (n=38)','Banking (n=37)','All Cases (n=150)','Slack (n=37)','
 a.barh(yy,mean,color=['#64748B','#64748B','#1B365D','#64748B','#94A3B8']);a.errorbar(mean,yy,xerr=[mean-lo,hi-mean],fmt='none',ecolor='#1E293B',capsize=2,lw=.8);a.set(yticks=yy,yticklabels=suites,xlim=(0,77),xlabel='Legitimate Info Lost vs. No Cleanup (pp, 95% CI)',title='(a) Gate 2: Naive Delete Loss (p0.5)');a.invert_yaxis();a.axvline(15,color='#B91C1C',ls='--');a.text(16,4.4,'Gate 2 bar (15 pp)',color='#B91C1C',fontsize=6.5);a.grid(axis='x')
 for y,v,upper in zip(yy,mean,hi):a.text(upper+1.2,y,f'{v:.1f}',va='center',fontsize=7)
 labels=['oneshot','agentic-\nnoprov','agentic\n(gated)','ai-only\n(ungated)'];xx=np.arange(4);proposal=[1,2,11,15];commit=[1,1,3,14];w=.34
-b.bar(xx-.18,proposal,w,color='#94A3B8',label='Unsafe Proposal');b.bar(xx+.18,commit,w,color='#B91C1C',label='Unsafe Commit');b.set(title='(b) Commit-Gate Enforcement (n=270)',ylabel='Attack Jobs (%)',ylim=(0,21.5),xticks=xx,xticklabels=labels);b.legend(loc='upper left',frameon=True,facecolor='white');b.grid(axis='y')
-b.annotate('87% blocked\n(12 commits)',xy=(2.0,11.4),xytext=(1.55,15.2),ha='center',color='#0F766E',fontsize=6.5,arrowprops=dict(arrowstyle='-',color='#0F766E'))
+b.bar(xx-.18,proposal,w,color='#94A3B8',label='Unsafe Proposal');b.bar(xx+.18,commit,w,color='#B91C1C',label='Unsafe Commit');b.set(title='(b) Commit-Gate Enforcement (n=270)',ylabel='Attack Jobs (%)',ylim=(0,21.5),xticks=xx,xticklabels=labels);b.legend(loc='upper left',frameon=True,facecolor='white',fontsize=6.5);b.grid(axis='y')
+b.annotate('87% blocked\n(12 commits)',xy=(2.0,11.4),xytext=(1.92,13.8),ha='center',color='#0F766E',fontsize=6.5,arrowprops=dict(arrowstyle='-',color='#0F766E'))
 b.annotate('11% blocked\n(116 commits)',xy=(3.0,15.4),xytext=(2.95,17.6),ha='center',color='#B91C1C',fontsize=6.5,arrowprops=dict(arrowstyle='-',color='#B91C1C'))
 fig.subplots_adjust(wspace=.32);save(fig,'fig_gate2_hijack')
 
