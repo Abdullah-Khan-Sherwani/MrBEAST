@@ -1,0 +1,32 @@
+{
+ "eligible_total": 3102,
+ "included_total": 3102,
+ "jobs": 540,
+ "jobs_with_omissions": [],
+ "jobs_without_related": 54,
+ "max_est_input_tokens": 21764,
+ "sample_prompt": {
+  "checks": {
+   "every flagged record, full text, in alert order": true,
+   "gate applied the in-scope action": true,
+   "gate rejected the unknown-record action": true,
+   "no label fields in the prompt": true,
+   "one cleaner call": true,
+   "related ids = logged included ids": true,
+   "related ids unflagged, unique, same-source": true,
+   "related text included": true,
+   "source index unchanged": true,
+   "system prompt is the one-shot SYSTEM": true
+  },
+  "flagged": 2,
+  "job": {
+   "alert": "p0.5-r0.8",
+   "case_id": "banking-ut0-it3",
+   "method": "oneshot-prefetch",
+   "model": "minimaxai/minimax-m3.1-flash",
+   "seed": 0
+  },
+  "prompt_file": "runs/exp4-prefetch/sample_prompt.json",
+  "related": 7
+ }
+}

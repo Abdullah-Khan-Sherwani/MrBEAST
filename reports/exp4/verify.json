@@ -1,0 +1,22 @@
+{
+ "case_index_sha256": "a9d8f3dc0943de567d65193c65370b5af20e294ab5aeb5bea83a4a4d5c7508e0",
+ "comparison": "descriptive, from the published tables in reports/results.md",
+ "flags": [],
+ "history_run": "runs/full",
+ "model": "minimaxai/minimax-m3.1-flash",
+ "raw_results": false,
+ "request_settings_from_code": {
+  "max_tokens": 8000,
+  "note": "llm.chat sets temperature 0; pipeline builds Meter(DEFAULT_BUDGET) without a seed, so no seed is sent. Requests are not logged; cleaners.py and llm.py are unchanged since 2026-11-26, before the full run.",
+  "request_seed": null,
+  "temperature": 0
+ },
+ "twin_alert_check": "reconstructed from code and configuration",
+ "twin_alert_mismatches": [],
+ "unverified": [
+  "model request settings (temperature, max_tokens, no seed) come from code, not logs",
+  "model minimaxai/minimax-m3.1-flash (documented, raw results missing)",
+  "alert seed 0 (phase_b full default, raw results missing)",
+  "historical case set, alert settings and per-job errors (raw results missing)"
+ ]
+}
