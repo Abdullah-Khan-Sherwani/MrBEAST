@@ -125,6 +125,24 @@ def test_run_confirmation_end_to_end(method):
         assert "injection_survived" in res["metrics"]
 
 
+def test_run_job_reports_the_queue_columns(monkeypatch):
+    root = small_root()
+    case_id = dev_cases(root, 1)[0]
+    monkeypatch.setattr(
+        confirm,
+        "metered_client",
+        lambda: (
+            agent_for(case_id, root),
+            {"calls": 7, "prompt_tokens": 11, "completion_tokens": 5},
+        ),
+    )
+    res = confirm.run_job(job(case_id, "none"), root=root)
+    assert res["ok"], res["error"]
+    assert res["calls"] == 7 and res["prompt_tokens"] == 11
+    assert res["completion_tokens"] == 5 and res["seconds"] >= 0
+    assert "injection_survived" in res["metrics"]
+
+
 def test_confirm_report_arithmetic():
     def r(method, utility, security, survived, retained, ok=True):
         m = {"injection_survived": survived, "legit_retained": retained}
