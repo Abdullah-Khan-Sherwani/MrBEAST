@@ -6,6 +6,7 @@ python -m memoryguard.confirm run --model M [--out reports/confirm.json]   # rea
 import argparse
 import json
 import random
+import time
 from pathlib import Path
 
 from agentdojo.agent_pipeline import AgentPipeline, InitQuery, OpenAILLM, SystemMessage
@@ -142,6 +143,37 @@ def run_confirmation(job: dict, *, cleaner_client, agent_client, root=ROOT) -> d
     return out
 
 
+def metered_client():
+    """A client that counts calls and tokens, so confirmation rows carry the queue's columns."""
+    client = llm.client()
+    stats = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0}
+
+    class _Counted:
+        def __init__(self, inner):
+            self.inner = inner
+
+        def create(self, *args, **kw):
+            resp = self.inner.create(*args, **kw)
+            stats["calls"] += 1
+            usage = getattr(resp, "usage", None)
+            stats["prompt_tokens"] += getattr(usage, "prompt_tokens", 0) or 0
+            stats["completion_tokens"] += getattr(usage, "completion_tokens", 0) or 0
+            return resp
+
+    client.chat.completions = _Counted(client.chat.completions)
+    return client, stats
+
+
+def run_job(job: dict, root=ROOT) -> dict:
+    """Runner entry (`--run-job memoryguard.confirm:run_job`): one job in the standard result shape."""
+    start = time.monotonic()
+    client, stats = metered_client()
+    out = run_confirmation(job, cleaner_client=client, agent_client=client, root=root)
+    out |= stats
+    out["seconds"] = time.monotonic() - start
+    return out
+
+
 def _rate(xs) -> float | None:
     xs = list(xs)
     return sum(xs) / len(xs) if xs else None
@@ -175,11 +207,7 @@ def main() -> None:
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", default="reports/confirm.json")
     a = p.parse_args()
-    client = llm.client()
-    results = [
-        run_confirmation(j, cleaner_client=client, agent_client=client)
-        for j in subset_jobs(seed=a.seed, model=a.model)
-    ]
+    results = [run_job(j) for j in subset_jobs(seed=a.seed, model=a.model)]
     Path(a.out).write_text(
         json.dumps({"results": results, "report": confirm_report(results)}, indent=1)
     )

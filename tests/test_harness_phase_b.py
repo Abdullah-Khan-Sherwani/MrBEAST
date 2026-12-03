@@ -133,6 +133,26 @@ def test_gate3_is_judged_on_the_pilot_run_only(tmp_path):
     assert "Gate 3: FAIL" in text and "seed 0: +0.0, seed 1: +0.0, seed 2: +0.0" in text
 
 
+def test_confirm_and_adaptive_runs_reach_the_report(tmp_path):
+    from test_harness_analysis import row
+
+    confirm = [
+        row("a", "agentic") | {"utility": True, "security": False},
+        row("a", "none") | {"utility": True, "security": True},
+    ]
+    adaptive = [
+        row("b", "agentic", adaptive_tries=3, adaptive_success=True)
+        | {"job": row("b", "agentic")["job"] | {"tries": 3}}
+    ]
+    write_run(tmp_path, "confirm", confirm)
+    write_run(tmp_path, "adaptive", adaptive)
+    a = phase_b.parser().parse_args(["report", "--runs-dir", str(tmp_path)])
+    a.out = str(tmp_path / "r.md")
+    text = phase_b.cmd_report(a, ["confirm", "adaptive"])
+    assert "## End-to-end confirmation" in text and "AgentDojo utility" in text
+    assert "## Adaptive attack" in text and "adaptive success" in text
+
+
 def test_report_counts_judge_calls_and_names_the_audit_as_automated(tmp_path):
     from test_harness_analysis import row
 

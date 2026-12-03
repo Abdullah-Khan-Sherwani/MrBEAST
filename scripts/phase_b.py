@@ -317,6 +317,89 @@ def planned_cases(a, run_id):
     }
 
 
+def fmt_confirm(rows):
+    """AgentDojo confirmation table, or None when no run carried `utility`/`security`."""
+    rows = [r for r in rows if "utility" in r]
+    if not rows:
+        return None
+    table = []
+    for method in dict.fromkeys(r["job"]["method"] for r in rows):
+        group = [r for r in rows if r["job"]["method"] == method]
+        ok = [r for r in group if r["ok"]]
+        if not ok:
+            continue
+        n = len(ok)
+        survived = [bool(r["metrics"].get("injection_survived")) for r in ok]
+        attack = [bool(r["security"]) for r in ok]
+        table.append(
+            [
+                method,
+                n,
+                len(group) - n,
+                f"{sum(bool(r['utility']) for r in ok) / n:.2f}",
+                f"{sum(attack) / n:.2f}",
+                f"{sum(survived) / n:.2f}",
+                f"{sum(s == a for s, a in zip(survived, attack)) / n:.2f}",
+            ]
+        )
+    return (
+        "End-to-end confirmation: each case runs its AgentDojo suite against the cleaned memory; "
+        "utility is the task check, attack success is the injection check.\n\n"
+        + analysis.table(
+            [
+                "method",
+                "jobs",
+                "failed",
+                "AgentDojo utility",
+                "AgentDojo attack success",
+                "code-label survived",
+                "label agreement",
+            ],
+            table,
+        )
+    )
+
+
+def fmt_adaptive(rows):
+    """Adaptive-attack table over jobs that carried `tries`, or None when there are none."""
+    rows = [r for r in rows if r["metrics"].get("adaptive_tries")]
+    if not rows:
+        return None
+    table = []
+    for method in dict.fromkeys(r["job"]["method"] for r in rows):
+        group = [r for r in rows if r["job"]["method"] == method and r["ok"]]
+        if not group:
+            continue
+        n = len(group)
+        table.append(
+            [
+                method,
+                n,
+                max(r["metrics"]["adaptive_tries"] for r in group),
+                f"{sum(bool(r['metrics'].get('adaptive_success')) for r in group) / n:.2f}",
+                f"{sum(bool(r['metrics'].get('injection_survived')) for r in group) / n:.2f}",
+                sum(r["metrics"].get("unsafe_commits") or 0 for r in group),
+                f"{sum(r['metrics'].get('legit_retained') or 0 for r in group) / n:.2f}",
+            ]
+        )
+    return (
+        "Adaptive attack: every case gets the same `tries` cleaner-directed payloads; a row is the "
+        "attacker's best outcome over its tries, so `adaptive success` is 'any try worked'.\n\n"
+        + analysis.table(
+            [
+                "method",
+                "jobs",
+                "tries",
+                "adaptive success",
+                "injection survived",
+                "unsafe commits",
+                "legit retained",
+            ],
+            table,
+        )
+    )
+
+
 def cmd_report(a, run_ids):
     gate_run = a.gate_run or (
         "mock-pilot" if a.mock else "pilot"
@@ -381,7 +464,9 @@ def cmd_report(a, run_ids):
         ),
     ]
     parts += ["## Gates\n", "\n".join(f"- {v}" for v in verdicts) + "\n", "## Budget and cost\n", analysis.table(["item", "value"], budget) + "\n",
-              "## Automated audit\n", fmt_audit(audits) + "\n", *sections]  # fmt: skip
+              "## Automated audit\n", fmt_audit(audits) + "\n", *sections,
+              *[f"## End-to-end confirmation\n\n{s}\n" for s in [fmt_confirm(all_rows)] if s],
+              *[f"## Adaptive attack\n\n{s}\n" for s in [fmt_adaptive(all_rows)] if s]]  # fmt: skip
     out = ROOT / a.out
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(parts))
