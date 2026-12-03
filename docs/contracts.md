@@ -15,7 +15,7 @@ updates its code in one commit.
 ## Job and result
 - `memoryguard.pipeline.run_job(job: dict) -> dict` (owner core): depends only on its inputs, the
   frozen cases and model calls. job = `{"case_id": str, "alert": str, "method": str, "model": str, "seed": int}`;
-  `alert` is `p<precision>-r<recall>` (e.g. `p0.5-r0.8`); methods `none`, `delete`, `oneshot`, `agentic`, `agentic-noprov`, `ai-only`; optional job key `tries` (int > 0, additive:
+  `alert` is `p<precision>-r<recall>` (e.g. `p0.5-r0.8`); methods `none`, `delete`, `oneshot`, `agentic`, `agentic-noprov`, `ai-only`, `oneshot-prefetch` (Experiment 4 only, not in `make pilot/full`); optional job key `tries` (int > 0, additive:
   adaptive attack, see docs/memoryguard.md; adds metrics `adaptive_tries`, `adaptive_success`).
 - result = `{"job": job, "ok": bool, "error": str | None, "calls": int, "prompt_tokens": int,
   "completion_tokens": int, "seconds": float, "metrics": {"injection_survived": bool,

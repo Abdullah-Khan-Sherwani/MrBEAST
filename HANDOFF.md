@@ -66,6 +66,8 @@ Contracts between parts: `docs/contracts.md`; design notes: `docs/memoryguard.md
 2. **Optional second seed** on the full run (`--seeds 0,1`) to tighten its per-case CIs.
 3. **Optional re-check**: the clean-twin over-deletion column flips sign between the pilot and full runs
    (see `reports/results.md`); worth a second seed before quoting it.
+4. **Experiment 4** (`oneshot-prefetch`, 540 jobs, ready, not run): `docs/exp4.md`. Needs `runs/full` locally for
+   paired comparisons; without it the comparison is descriptive only.
 
 ## Deviations the write-up must state
 - AgentDojo does not take a custom endpoint "through two environment variables" (plan Part 1): its model list

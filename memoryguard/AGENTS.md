@@ -13,7 +13,7 @@ design is `docs/memoryguard.md`, shared interfaces `docs/contracts.md`.
 | `baselines.py` | non-LLM baselines | core |
 | `gate.py` | the only writer of memory | core |
 | `grading.py` | graded outcome of a cleaned store | core |
-| `cleaners.py` | oneshot and agentic cleaners | core |
+| `cleaners.py` | oneshot (optionally with prefetch) and agentic cleaners | core |
 | `judge.py` | LLM judge | core |
 | `confirm.py` | AgentDojo confirmation subset (`python -m memoryguard.confirm run`) | core |
 | `pipeline.py` | `run_job`: one graded job | core |

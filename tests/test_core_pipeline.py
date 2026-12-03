@@ -77,7 +77,7 @@ def job(case_id, method, seed=0):
 
 
 def metrics_only(res):
-    return {k: v for k, v in res.items() if k != "seconds"}
+    return {k: v for k, v in res.items() if k not in ("seconds", "cleaner_seconds")}
 
 
 def test_every_method_on_every_dev_case_and_twin():

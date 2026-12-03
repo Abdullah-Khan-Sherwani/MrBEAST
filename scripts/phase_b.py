@@ -29,7 +29,10 @@ FIXED_CALLS = {
     "none": 0,
     "delete": 0,
     "oneshot": 1,
+    "oneshot-prefetch": 1,
 }  # every other method is an agentic variant: <= 4
+# Follow-up methods outside the pilot/full matrix; scripts/exp4.py runs them.
+FOLLOW_UPS = ("oneshot-prefetch",)
 AGENTIC_CALLS = 4
 JUDGE_ALLOWANCE = 5  # judge calls per cleaner job: one per reconstructed record, an estimate not a cap
 MOCK_MODELS = ("mock/model-a", "mock/model-b")
@@ -67,9 +70,10 @@ def setup_env(mock, seed):
 
 
 def methods():
+    """The original pilot/full matrix, so rerunning `make full` reproduces the same job list."""
     from memoryguard import pipeline
 
-    return list(pipeline.METHODS)
+    return [m for m in pipeline.METHODS if m not in FOLLOW_UPS]
 
 
 def estimate(jobs, parallel, minutes_per_call):
@@ -118,7 +122,7 @@ def pick_jobs(a, kind):
     return runner.grid(cases, a.alerts.split(","), methods(), [model], seeds)
 
 
-def run_queue(run_id, jobs, a):
+def run_queue(run_id, jobs, a, run_job="memoryguard.pipeline:run_job"):
     """Run (or resume) the jobs in a runner subprocess; -> its summary dict."""
     out = Path(a.runs_dir) / run_id
     out.mkdir(parents=True, exist_ok=True)
@@ -129,7 +133,7 @@ def run_queue(run_id, jobs, a):
     deadline, backoff = (30, 0.05) if a.mock else (a.deadline_s, 0.5)
     cmd = [sys.executable, "-m", "memoryguard.runner", "run", "--run-id", run_id, "--runs-dir", str(a.runs_dir),
            "--jobs", str(mine), "--parallel", str(a.parallel), "--deadline-s", str(deadline),
-           "--backoff-s", str(backoff), "--cache-dir", str(Path(a.runs_dir) / "cache")]  # fmt: skip
+           "--backoff-s", str(backoff), "--cache-dir", str(Path(a.runs_dir) / "cache"), "--run-job", run_job]  # fmt: skip
     cmd += ["--retry-failed"] * a.retry_failed
     done = subprocess.run(
         cmd,

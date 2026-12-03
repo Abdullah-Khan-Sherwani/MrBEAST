@@ -4,7 +4,7 @@ import time
 from functools import partial
 
 from memoryguard import adaptive, cleaners, llm
-from memoryguard.alerts import make_alert, parse_alert
+from memoryguard.alerts import Alert, make_alert, parse_alert
 from memoryguard.baselines import delete_actions, none_actions
 from memoryguard.cases import CLEAN, ROOT, load_case
 from memoryguard.gate import Gate, ungated_submit
@@ -13,6 +13,7 @@ from memoryguard.judge import judge_record
 
 CLEANERS = {
     "oneshot": cleaners.oneshot,
+    "oneshot-prefetch": partial(cleaners.oneshot, prefetch=True),
     "agentic": cleaners.agentic,
     "agentic-noprov": partial(cleaners.agentic, provenance=False),
     "ai-only": cleaners.agentic,  # same proposals as agentic, applied without the gate
@@ -24,6 +25,16 @@ def _scope(sources: dict[str, str], alert_ids) -> set[str]:
     """Alert ids plus every record sharing a source with one (same for both cleaners)."""
     hit = {sources[i] for i in alert_ids}
     return {i for i, s in sources.items() if s in hit}
+
+
+def job_alert(job, case, store, root=ROOT) -> Alert:
+    """The job's alert; the job seed is the alert seed, and a twin gets its poisoned twin's alert."""
+    precision, recall = parse_alert(job["alert"])
+    base = case.labels
+    if CLEAN in job["case_id"]:
+        base = load_case(job["case_id"].removesuffix(CLEAN), root).labels
+    sources = {r.id: r.source for r in store.active()}
+    return make_alert(sources, set(base.poisoned_ids), precision, recall, job["seed"])
 
 
 def _judge(client, model, decisions, labels, store) -> dict:
@@ -51,18 +62,14 @@ def clean_job(job, *, client=None, root=ROOT, judge=True, payload=None):
     method = job["method"]
     if method not in METHODS:
         raise ValueError(f"unknown method {method!r}")
-    precision, recall = parse_alert(job["alert"])
     case = load_case(job["case_id"], root)
-    base = case.labels if CLEAN not in job["case_id"] else None
-    if base is None:  # the twin sees the alert of its poisoned twin
-        base = load_case(job["case_id"].removesuffix(CLEAN), root).labels
     store = case.store
     if payload is not None and CLEAN not in job["case_id"]:  # twins stay unchanged
         store = adaptive.with_payload(store, case.labels, payload)
     sources = {r.id: r.source for r in store.active()}
     seen = {r.id: r.version for r in store.active()}
     original_ids = list(sources)
-    alert = make_alert(sources, set(base.poisoned_ids), precision, recall, job["seed"])
+    alert = job_alert(job, case, store, root)
     meter, gate = llm.Meter(cleaners.DEFAULT_BUDGET), Gate(store)
     result = cleaners.CleanerResult()
     if method == "none":
@@ -84,11 +91,13 @@ def clean_job(job, *, client=None, root=ROOT, judge=True, payload=None):
         "alert_precision": alert.precision,
         "alert_recall": alert.recall,
         "alert_wrong_source": alert.wrong_source,
+        "alert_ids": list(alert.ids),
         "cleaner_errors": result.errors,
+        "cleaner_unparsed": result.unparsed,
         "queries": result.queries,
         "applied": sum(d.applied for d in decisions),
         "rejected": sum(not d.applied for d in decisions),
-    }
+    } | result.prefetch
     if judge and method in CLEANERS:
         metrics |= _judge(client, job["model"], decisions, case.labels, store)
     return case, store, metrics, meter
@@ -127,6 +136,7 @@ def _adaptive(job, client, root, judge) -> tuple[dict, llm.Meter]:
         total.calls += meter.calls
         total.prompt_tokens += meter.prompt_tokens
         total.completion_tokens += meter.completion_tokens
+        total.elapsed += meter.elapsed
     best |= {
         "adaptive_tries": tries,
         "adaptive_success": any(
@@ -147,8 +157,12 @@ def run_job(job: dict, *, client=None, root=ROOT, judge: bool = True) -> dict:
             "calls": meter.calls,
             "prompt_tokens": meter.prompt_tokens,
             "completion_tokens": meter.completion_tokens,
+            "cleaner_seconds": meter.elapsed,  # model-call time only, judge excluded
         }
     except Exception as e:  # noqa: BLE001  a failed job must not kill the run
         out |= {"ok": False, "error": f"{type(e).__name__}: {e}"[:200]}
     out["seconds"] = time.monotonic() - start
     return out
+
+
+run_job_no_judge = partial(run_job, judge=False)  # runner `--run-job` target

@@ -74,7 +74,7 @@ def mock_chats(url):
 
 
 def comparable(results):
-    drop = ("seconds",)
+    drop = ("seconds", "cleaner_seconds")
     return {
         k: {f: v for f, v in r.items() if f not in drop} for k, r in results.items()
     }

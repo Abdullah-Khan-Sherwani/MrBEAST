@@ -12,6 +12,7 @@ adapter) and `docs/orchestration.md` (detached jobs); there is no `scripts/docs/
 | `week1_launch.sh` | Detached launcher: probe + run per model sequentially, report, then `orch.py signal` to `$ORCH_SIGNAL_TARGET` (default `main`). |
 | `mock_run.py`, `mock_ci.py`, `mock_stub.py` | Local mock workflows and CI stub. |
 | `phase_b.py` | Budgeted pilot, full run, audit, and report entry points. |
+| `exp4.py` | Experiment 4 (`oneshot-prefetch`): verify history, prepare, run, analyze. Docs: root `docs/exp4.md`. |
 
 ## Run
 - Real run (spends the Week 1 budget of ~1,500 calls; only the orchestrator starts it): `scripts/week1_launch.sh`.
