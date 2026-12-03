@@ -40,8 +40,14 @@ completed jobs. Cells are means over those 30 jobs.
 ## Excluded on purpose
 
 `runs/pilot2`, `runs/pilot3`, `runs/pilot`, `runs/pilotcheck` are the invalid pilots kept only as the
-diagnosis behind the cleaner-budget fixes (`022d825`, `799f5f2`); they are not evidence. The relay cache
-and the toolchain caches under `runs/` are excluded (bulk, machine-local).
+diagnosis behind the cleaner-budget fixes (`022d825`, `799f5f2`); they are not evidence. The toolchain
+caches under `runs/python` and `runs/uv-cache` are excluded (bulk, machine-local, reproducible).
+
+## Relay cache
+
+`runs/cache/` is committed as well: one JSON response per relay call, keyed by the hash of the request
+that produced it. It is what let the runs above be resumed and re-reported without re-spending NIM
+quota, and it holds the model completions only (no credentials, no request bodies).
 
 ## Layout of a run directory
 
