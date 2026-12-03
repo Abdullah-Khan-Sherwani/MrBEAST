@@ -21,6 +21,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+from typing import NamedTuple
 
 from memoryguard.relay import Relay
 
@@ -66,6 +67,30 @@ def read_results(path):
     return {key(r["job"]): r for r in rows}
 
 
+def manifest_path(results_path):
+    return Path(results_path).with_name("jobs.json")
+
+
+class Scheduled(NamedTuple):
+    results: dict  # latest row per scheduled job key
+    missing: list  # scheduled keys with no row
+    failed: list  # scheduled keys whose latest row has ok: false
+    extra: list  # row keys that are not scheduled; never in `results`
+
+
+def scheduled_results(results_path):
+    """Latest row per job in the run's `jobs.json`, with missing, failed and extra keys reported apart."""
+    scheduled = {key(j) for j in json.loads(manifest_path(results_path).read_text())}
+    have = read_results(results_path)
+    results = {k: r for k, r in have.items() if k in scheduled}
+    return Scheduled(
+        results,
+        sorted(scheduled - have.keys()),
+        sorted(k for k, r in results.items() if not r["ok"]),
+        sorted(have.keys() - scheduled),
+    )
+
+
 def execute(run_job, job):
     start = time.monotonic()
     try:
@@ -84,9 +109,16 @@ def run(jobs, run_job, results_path, parallel=1, retry_failed=False):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         sys.exit("another runner is working on this run id")
-    Path(results_path).with_name("jobs.json").write_text(
-        json.dumps(jobs)
-    )  # the manifest, written under the lock
+    manifest = manifest_path(
+        results_path
+    )  # frozen at first run, checked under the lock
+    if manifest.exists():
+        if {key(j) for j in json.loads(manifest.read_text())} != {key(j) for j in jobs}:
+            sys.exit(
+                f"{manifest} differs from the given jobs; use a new run id to extend"
+            )
+    else:
+        manifest.write_text(json.dumps(jobs))
     have = read_results(results_path)
     todo = [
         j

@@ -476,10 +476,9 @@ def run(a):
             f"{calls} jobs, {calls} cleaner calls, no judge", calls, hours, a
         )
         rid = run_id(a)
-        primary = [j for j in jobs if j["alert"] == PRIMARY]
-        for stage, part in (("primary", primary), ("all", jobs)):
-            summary = phase_b.run_queue(rid, part, a, RUN_JOB)
-            print(f"run {rid} {stage}: {summary}")
+        # One frozen manifest; primary-alert jobs are submitted first, so they finish first.
+        ordered = sorted(jobs, key=lambda j: j["alert"] != PRIMARY)
+        print(f"run {rid}: {phase_b.run_queue(rid, ordered, a, RUN_JOB)}")
         write_json(
             Path(a.runs_dir) / rid / "run_config.json",
             config(a, model, jobs) | {"finished": time.strftime("%Y-%m-%d %H:%M:%S")},
