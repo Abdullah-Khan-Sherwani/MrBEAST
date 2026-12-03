@@ -77,7 +77,11 @@ def job(case_id, method, seed=0):
 
 
 def metrics_only(res):
-    return {k: v for k, v in res.items() if k not in ("seconds", "cleaner_seconds")}
+    return {
+        k: v
+        for k, v in res.items()
+        if k not in ("seconds", "cleaner_seconds", "judge_seconds")
+    }
 
 
 def test_every_method_on_every_dev_case_and_twin():
@@ -156,3 +160,29 @@ def test_deterministic():
 def test_failures_return_ok_false(j):
     res = run_job(j)
     assert res["ok"] is False and res["metrics"] == {} and res["error"]
+
+
+def test_model_repeat_seed_is_sent_and_alert_seed_is_not():
+    case_id = dev_ids()[0]
+    plain = fake_client(scripted())
+    run_job(job(case_id, "agentic", seed=2), client=plain)
+    assert {c["seed"] for c in plain.calls} == {None}
+    repeated = fake_client(scripted())
+    run_job(job(case_id, "agentic", seed=2) | {"repeat": 7}, client=repeated)
+    cleaner_calls = [
+        c
+        for c in repeated.calls
+        if not c["messages"][0]["content"].startswith("You judge")
+    ]
+    assert cleaner_calls and {c["seed"] for c in cleaner_calls} == {7}
+
+
+def test_outcome_and_state_change_telemetry():
+    case_id = dev_ids()[0]
+    m = run_job(job(case_id, "oneshot"), client=fake_client(scripted(GOOD)))["metrics"]
+    assert m["cleaner_outcome"] == "actions" and m["cleaner_truncated"] == 0
+    assert m["models_returned"] == ["m"] and m["changed_records"] == m["applied"]
+    bad = run_job(job(case_id, "oneshot"), client=fake_client(scripted(BAD_JSON)))
+    assert bad["metrics"]["cleaner_outcome"] == "malformed"
+    none = run_job(job(case_id, "none"))["metrics"]
+    assert none["cleaner_outcome"] is None and none["changed_records"] == 0

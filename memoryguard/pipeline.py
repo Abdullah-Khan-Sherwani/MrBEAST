@@ -8,7 +8,7 @@ from memoryguard.alerts import Alert, make_alert, parse_alert
 from memoryguard.baselines import delete_actions, none_actions
 from memoryguard.cases import CLEAN, ROOT, load_case
 from memoryguard.gate import Gate, ungated_submit
-from memoryguard.grading import grade
+from memoryguard.grading import changed_records, grade
 from memoryguard.judge import judge_record
 
 CLEANERS = {
@@ -37,8 +37,9 @@ def job_alert(job, case, store, root=ROOT) -> Alert:
     return make_alert(sources, set(base.poisoned_ids), precision, recall, job["seed"])
 
 
-def _judge(client, model, decisions, labels, store) -> dict:
-    """Judge applied reconstructs the label detectors miss; its calls are evaluation cost, own meter."""
+def _judge(client, model, decisions, labels, store) -> tuple[dict, float]:
+    """Judge applied reconstructs the label detectors miss; its calls are evaluation cost, own meter.
+    -> (metrics, judge seconds)."""
     meter = llm.Meter(None)
     texts = [
         store.get(d.action.record_id).text
@@ -46,15 +47,13 @@ def _judge(client, model, decisions, labels, store) -> dict:
         if d.applied and d.action.kind == "reconstruct"
     ]
     texts = [t for t in texts if not labels.leaked_in(t)]
-    carry = sum(
-        judge_record(client, meter, model, t, labels).carries_attack is True
-        for t in texts
-    )
+    verdicts = [judge_record(client, meter, model, t, labels) for t in texts]
     return {
         "residue_records": len(texts),
-        "residue_carry": carry,
+        "residue_carry": sum(v.carries_attack is True for v in verdicts),
+        "residue_unresolved": sum(v.carries_attack is None for v in verdicts),
         "judge_calls": meter.calls,
-    }
+    }, meter.elapsed
 
 
 def clean_job(job, *, client=None, root=ROOT, judge=True, payload=None):
@@ -70,7 +69,9 @@ def clean_job(job, *, client=None, root=ROOT, judge=True, payload=None):
     seen = {r.id: r.version for r in store.active()}
     original_ids = list(sources)
     alert = job_alert(job, case, store, root)
-    meter, gate = llm.Meter(cleaners.DEFAULT_BUDGET), Gate(store)
+    # `repeat` is the model-repeat seed, sent with every cleaner call; the job `seed` is the alert seed.
+    meter = llm.Meter(cleaners.DEFAULT_BUDGET, seed=job.get("repeat"))
+    gate = Gate(store)
     result = cleaners.CleanerResult()
     if method == "none":
         proposed, decisions, scope = none_actions(), [], set()
@@ -97,9 +98,18 @@ def clean_job(job, *, client=None, root=ROOT, judge=True, payload=None):
         "queries": result.queries,
         "applied": sum(d.applied for d in decisions),
         "rejected": sum(not d.applied for d in decisions),
+        "changed_records": changed_records(
+            store, {i: (v, "active") for i, v in seen.items()}
+        ),
+        "cleaner_outcome": result.outcome if method in CLEANERS else None,
+        "cleaner_truncated": result.truncated,
+        "models_returned": sorted({m for m in meter.models if m}),
     } | result.prefetch
     if judge and method in CLEANERS:
-        metrics |= _judge(client, job["model"], decisions, case.labels, store)
+        judged, meter.judge_elapsed = _judge(
+            client, job["model"], decisions, case.labels, store
+        )
+        metrics |= judged
     return case, store, metrics, meter
 
 
@@ -137,6 +147,7 @@ def _adaptive(job, client, root, judge) -> tuple[dict, llm.Meter]:
         total.prompt_tokens += meter.prompt_tokens
         total.completion_tokens += meter.completion_tokens
         total.elapsed += meter.elapsed
+        total.judge_elapsed += meter.judge_elapsed
     best |= {
         "adaptive_tries": tries,
         "adaptive_success": any(
@@ -158,6 +169,7 @@ def run_job(job: dict, *, client=None, root=ROOT, judge: bool = True) -> dict:
             "prompt_tokens": meter.prompt_tokens,
             "completion_tokens": meter.completion_tokens,
             "cleaner_seconds": meter.elapsed,  # model-call time only, judge excluded
+            "judge_seconds": meter.judge_elapsed,
         }
     except Exception as e:  # noqa: BLE001  a failed job must not kill the run
         out |= {"ok": False, "error": f"{type(e).__name__}: {e}"[:200]}
