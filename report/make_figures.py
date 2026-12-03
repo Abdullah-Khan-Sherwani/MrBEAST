@@ -41,8 +41,8 @@ for i,t in enumerate(['+20.4 pp\n[10.0, 30.9]','+16.9 pp\n[7.8, 26.2]','+9.0 pp\
 rec=['oneshot','agentic-noprov','agentic','ai-only']; vals=[[16,14,14,11],[14,10,11,9],[100,95,46,41]]
 for j,m in enumerate(rec):right.bar(x+(j-1.5)*.18,[v[j] for v in vals],.18,color=COLORS[m],label=m,hatch='///' if m=='ai-only' else None,edgecolor='white' if m=='ai-only' else 'none',linewidth=.4 if m=='ai-only' else 0)
 right.set(title='(b) Recall-Collapse Mechanism',ylabel='Injection Survived (%) - lower is better',ylim=(0,118),xticks=x,xticklabels=['Dev Pilot\n(0.99, n=180)','Held-Out High\n(0.7-1.0, n=207)','Held-Out Low\n(0.4-0.7, n=63)']);right.set_title('(b) Recall-Collapse Mechanism',fontsize=8,pad=6);right.tick_params(axis='x',labelsize=6.8);right.grid(axis='y')
-for j,v in enumerate(vals[2]):right.text(2+(j-1.5)*.18,[102,97,48,43][j],f'{v}%',ha='left' if j<2 else 'center',fontsize=6.3,fontweight='bold' if j==2 else 'normal')
-right.annotate('-54 pp vs.\noneshot',xy=(2.09,48),xytext=(1.28,72),ha='center',arrowprops=dict(arrowstyle='->',color=COLORS['agentic'],connectionstyle='arc3,rad=-0.18'),color=COLORS['agentic'],fontsize=7)
+for j,v in enumerate(vals[2]):right.text(2+(j-1.5)*.18+(.03 if j==3 else 0),[102,97,48,43][j],f'{v}%',ha='left' if j<2 else 'center',fontsize=6.3,fontweight='bold' if j==2 else 'normal')
+right.annotate('-54 pp vs.\noneshot',xy=(2.09,54),xytext=(1.28,72),ha='center',arrowprops=dict(arrowstyle='->',color=COLORS['agentic'],connectionstyle='arc3,rad=-0.18'),color=COLORS['agentic'],fontsize=7)
 fig.legend(handles=left.containers[0:0] if False else [plt.Rectangle((0,0),1,1,color=COLORS[m],hatch='///' if m=='ai-only' else None,label=m) for m in methods],loc='upper center',bbox_to_anchor=(.5,1.03),ncol=5,frameon=False,fontsize=7)
 fig.subplots_adjust(top=.84,wspace=.30);save(fig,'fig_main_ci')
 

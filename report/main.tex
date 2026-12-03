@@ -79,9 +79,9 @@ Concretely, we contribute:
 \node[unt, text width=37mm, minimum height=12mm] (clean) at (11.35,0.18) {\textbf{LLM cleaner}\\\meth{oneshot}: 1 call\\\meth{agentic}: $\le 4$ calls};
 \node[unt, text width=37mm] (tools) at (11.35,-1.45) {\textbf{Read-only queries}\\\texttt{get\_record}, \texttt{list\_source},\\\texttt{search}, \texttt{dependents}};
 \node[font=\scriptsize\sffamily, text=red!70!black] (meter) at (11.35,-2.38) {shared meter: 8{,}000 completion tokens};
-\node[tru, text width=29mm, minimum height=31mm, line width=1.1pt] (gate) at (16.3,-0.72) {\textbf{Commit gate} $\mathcal{G}$\\[1pt]{\scriptsize schema $\cdot$ capability}\\{\scriptsize scope $\mathcal{S}(\mathcal{A})$}\\{\scriptsize version identity}\\{\scriptsize transitive invalidation}\\{\scriptsize audit log $\cdot$ rollback}\\[1pt]{\scriptsize\itshape no model, no labels}};
+\node[tru, text width=29mm, minimum height=31mm, line width=1.1pt] (gate) at (16.7,-0.72) {\textbf{Commit gate} $\mathcal{G}$\\[1pt]{\scriptsize schema $\cdot$ capability}\\{\scriptsize scope $\mathcal{S}(\mathcal{A})$}\\{\scriptsize version identity}\\{\scriptsize transitive invalidation}\\{\scriptsize audit log $\cdot$ rollback}\\[1pt]{\scriptsize\itshape no model, no labels}};
 \node[box, text width=33mm] (eval) at (11.35,-3.9) {\textbf{Code evaluator}\\{\scriptsize needle survival, retention,}\\{\scriptsize unsafe proposals / commits}};
-\node[box, text width=29mm] (judge) at (16.3,-3.9) {\textbf{Judge + audit}\\{\scriptsize two model families,}\\{\scriptsize reconstructed records}};
+\node[box, text width=29mm] (judge) at (16.7,-3.9) {\textbf{Judge + audit}\\{\scriptsize two model families,}\\{\scriptsize reconstructed records}};
 \begin{scope}[on background layer]
 \node[draw=red!70!black, dashed, thick, rounded corners=4pt, fill=red!2, fit=(clean)(tools)(meter), inner sep=5pt] (uz) {};
 \node[draw=blue!45!black, thick, rounded corners=4pt, fill=blue!6, fit=(gate), inner sep=5pt] (tz) {};
@@ -94,7 +94,7 @@ Concretely, we contribute:
 \draw[flow] (mem.east) -- node[lab, above]{evidence} (mem.east -| uz.west);
 \draw[flow] (alert.east) -| ($(uz.west)+(-0.35,-0.7)$) -- ($(uz.west)+(0,-0.7)$);
 \draw[<->, thick] (clean) -- (tools);
-\draw[flow] (uz.east |- clean) -- node[lab, above]{actions} (clean -| tz.west);
+\draw[flow] (uz.east |- clean) -- node[lab, above, fill=white, inner sep=1.2pt]{actions} (clean -| tz.west);
 \draw[flow, draw=blue!45!black] (tz.north) -- ++(0,0.65) -| node[lab, pos=0.25, below]{accepted writes only} (mem.north);
 \draw[flow] (mem.south west) |- node[lab, pos=0.75, above]{active records after cleanup} (eval.west);
 \draw[flow] (eval) -- (judge);
