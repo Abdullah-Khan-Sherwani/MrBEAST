@@ -13,6 +13,7 @@ adapter) and `docs/orchestration.md` (detached jobs); there is no `scripts/docs/
 | `mock_run.py`, `mock_ci.py`, `mock_stub.py` | Local mock workflows and CI stub. |
 | `phase_b.py` | Budgeted pilot, full run, audit, and report entry points. |
 | `exp4.py` | Experiment 4 (`oneshot-prefetch`): verify history, prepare, run, analyze. Docs: root `docs/exp4.md`. |
+| `replay.py` | Offline replay of a saved run's `jobs.json` against a private copy of the relay cache; uncached requests fail fast, nothing leaves the machine. |
 
 ## Run
 - Real run (spends the Week 1 budget of ~1,500 calls; only the orchestrator starts it): `scripts/week1_launch.sh`.
