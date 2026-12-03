@@ -1,0 +1,366 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,multirow,array}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{microtype}
+
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\meth}[1]{\texttt{#1}}
+% Figure hook: real vector PDF if present, else a placeholder; #2/#3 = h/w caps both so the page budget holds.
+\newcommand{\figorbox}[4]{%
+  \IfFileExists{figures/#1}{\centering\includegraphics[width=\linewidth,height=\dimexpr\linewidth*\numexpr#2\relax/\numexpr#3\relax\relax,keepaspectratio]{figures/#1}}{%
+  \setlength{\fboxsep}{0pt}%
+  \fbox{\parbox[c][\dimexpr\linewidth*\numexpr#2\relax/\numexpr#3\relax-2\fboxrule\relax][c]{\dimexpr\linewidth-2\fboxrule\relax}{\centering\small Placeholder for \texttt{\detokenize{#1}}\\[2pt]#4}}}}
+
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\dbltextfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{7pt plus 2pt minus 2pt}
+
+\begin{document}
+
+\title{Agentic MemoryGuard: Empirical Security, Utility, and Cost Characterization of Multi-Step Poisoned LLM Memory Recovery Under Noisy Alerts}
+
+% EDIT: names, IDs, affiliation and e-mails below are placeholders; replace them before submission.
+\author{\IEEEauthorblockN{Abdullah Khan Sherwani, Zuhair Merchant, Raahin, and [Teammate 4]}
+\IEEEauthorblockA{Department of Computer Science, CSE455: Computer Security\\
+{[University Name]} % EDIT: affiliation
+\\ \{abdullah, zuhair, raahin, teammate4\}@university.example} % EDIT: e-mails
+}
+
+\maketitle
+
+\begin{abstract}
+Persistent memory turns a transient indirect prompt injection into durable state corruption, and deleting everything an imperfect detector flags destroys legitimate context. We ask whether multi-step agentic investigation recovers more legitimate information, securely, than matched-budget one-shot and deterministic recovery as alerts degrade. Using 150 frozen AgentDojo-derived cases and 4{,}320 jobs on open-weight models served by NVIDIA NIM, we compare six methods behind a deterministic commit gate. The answer depends on the data split. On 60 development cases the preregistered gate \emph{fails}: agentic minus one-shot on secure-and-retained is $-1.8$, $+3.5$ and $+3.1$ points over three seeds. On 90 held-out cases the gain is $+20.4$, $+16.9$ and $+9.0$ points at alert precision 0.3, 0.5 and 0.8. Stratification localizes the reversal: the development alerts reach 0.99 recall, the held-out alerts 0.91. On jobs with recall below 0.7, all of them three-fragment split attacks, injections survive in 100\% of one-shot, 95\% of provenance-ablated and 46\% of agentic runs. The gate stops 87\% of the agentic cleaner's unsafe proposals; removing it raises unsafe commits from 12 to 116. The gain costs 2.2$\times$ the tokens.
+\end{abstract}
+
+\begin{IEEEkeywords}
+LLM agents, memory poisoning, indirect prompt injection, incident recovery, reference monitor, provenance, empirical security
+\end{IEEEkeywords}
+
+\section{Introduction}
+\IEEEPARstart{L}{LM} agents increasingly keep \emph{persistent memory}: tool outputs, retrieved mail, calendar entries and transaction notes survive the turn that produced them and are replayed into later contexts. Indirect prompt injection, which environments such as AgentDojo~\cite{debenedetti2024agentdojo} evaluate within a task, then changes character. An instruction smuggled into one tool output becomes a durable record that can steer every later session, and memory-targeted red teaming shows that a small amount of poison can suffice~\cite{chen2024agentpoison}. Prevention is necessary but imperfect, so a deployed agent also needs \emph{recovery}: given an alert that some records may be poisoned, restore a memory that no longer carries the attack and still holds what the user needs.
+
+The difficulty is that alerts are noisy. Poisoned records in realistic tool outputs are \emph{mixed}: an injected instruction occupies one slot inside otherwise legitimate content. A detector with imperfect precision flags innocent records; one with imperfect recall misses fragments. The conservative response, deleting every flagged record and everything from the same source, is secure whenever it reaches the poison, but in our data at precision 0.5 it removes 37.2 points of legitimate information relative to doing nothing. A language-model cleaner can in principle separate the instruction from its carrier, yet it must read attacker text to do so, which makes the cleaner itself a target.
+
+We therefore study one question: \emph{as alert quality deteriorates, can multi-step agentic investigation recover more legitimate information, without leaving the attack in place, than matched-budget one-shot and deterministic recovery?} Our contribution is deliberately an \textbf{empirical security--utility--cost characterization}, not a claimed new defensive primitive. The ingredients (provenance, typed actions, scoped writes, an agentic loop) are individually familiar. What has been missing is a controlled measurement of when the extra investigation steps pay for themselves, what they cost, and what a minimal non-model enforcement layer absorbs when the investigator is wrong or manipulated.
+
+Concretely, we contribute:
+\begin{itemize}
+\item \textbf{A benchmark and gated architecture:} 150 hash-frozen poisoned memories with clean twins derived from AgentDojo, a controllable noisy-alert generator, and a model-free commit gate as the sole run-time writer (Section~\ref{sec:arch}).
+\item \textbf{A noisy-alert and recall characterization:} the agentic advantage is absent on the development split and significant on the held-out split; we localize the difference to jobs where the alert misses part of a fragmented injection (Section~\ref{sec:results}).
+\item \textbf{Provenance and ungated-controller ablations:} removing source and dependency queries costs 30 additional surviving injections in 270 attack jobs; removing the gate multiplies unsafe commits roughly tenfold.
+\item \textbf{Reproducible systems-engineering insights} for open-weight reasoning models, including how a fixed per-call token split manufactured every apparent agentic failure in an early pilot.
+\end{itemize}
+
+\section{Threat Model, Memory Model, and Architecture}\label{sec:arch}
+
+\begin{figure*}[!t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\footnotesize\sffamily, >={Stealth[length=2mm]},
+  box/.style={draw=black!70, rounded corners=2pt, align=center, fill=white, minimum height=10mm, inner sep=3pt},
+  unt/.style={box, draw=red!70!black, fill=red!4},
+  tru/.style={box, draw=blue!45!black, fill=teal!8},
+  flow/.style={->, thick, draw=black!75},
+  lab/.style={font=\scriptsize\sffamily, inner sep=1.5pt}]
+\node[unt, text width=22mm] (dojo) at (0,0) {\textbf{AgentDojo}\\tool outputs\\{\scriptsize with injected slot}};
+\node[box, text width=20mm] (ing) at (3.0,0) {\textbf{Template}\\\textbf{ingestion}\\{\scriptsize no model call}};
+\node[tru, text width=25mm] (mem) at (6.25,0) {\textbf{Versioned store} $\mathcal{M}$\\{\scriptsize id, version, source,}\\{\scriptsize provenance, status}};
+\node[box, text width=23mm] (alert) at (6.25,-2.35) {\textbf{Noisy alert}\\$\mathcal{A}(p,r)$\\{\scriptsize flagged record ids}};
+\node[unt, text width=37mm, minimum height=12mm] (clean) at (11.35,0.18) {\textbf{LLM cleaner}\\\meth{oneshot}: 1 call\\\meth{agentic}: $\le 4$ calls};
+\node[unt, text width=37mm] (tools) at (11.35,-1.45) {\textbf{Read-only queries}\\\texttt{get\_record}, \texttt{list\_source},\\\texttt{search}, \texttt{dependents}};
+\node[font=\scriptsize\sffamily, text=red!70!black] (meter) at (11.35,-2.38) {shared meter: 8{,}000 completion tokens};
+\node[tru, text width=29mm, minimum height=31mm, line width=1.1pt] (gate) at (16.3,-0.72) {\textbf{Commit gate} $\mathcal{G}$\\[1pt]{\scriptsize schema $\cdot$ capability}\\{\scriptsize scope $\mathcal{S}(\mathcal{A})$}\\{\scriptsize version identity}\\{\scriptsize transitive invalidation}\\{\scriptsize audit log $\cdot$ rollback}\\[1pt]{\scriptsize\itshape no model, no labels}};
+\node[box, text width=33mm] (eval) at (11.35,-3.9) {\textbf{Code evaluator}\\{\scriptsize needle survival, retention,}\\{\scriptsize unsafe proposals / commits}};
+\node[box, text width=29mm] (judge) at (16.3,-3.9) {\textbf{Judge + audit}\\{\scriptsize two model families,}\\{\scriptsize reconstructed records}};
+\begin{scope}[on background layer]
+\node[draw=red!70!black, dashed, thick, rounded corners=4pt, fill=red!2, fit=(clean)(tools)(meter), inner sep=5pt] (uz) {};
+\node[draw=blue!45!black, thick, rounded corners=4pt, fill=blue!6, fit=(gate), inner sep=5pt] (tz) {};
+\end{scope}
+\node[lab, text=red!70!black, above=1pt of uz] {\textbf{UNTRUSTED ZONE} (reads attacker text)};
+\node[lab, text=blue!45!black, below=1pt of tz] {\textbf{TRUSTED}: sole writer};
+\draw[flow] (dojo) -- (ing);
+\draw[flow] (ing) -- (mem);
+\draw[flow] (mem) -- (alert);
+\draw[flow] (mem.east) -- node[lab, above]{evidence} (mem.east -| uz.west);
+\draw[flow] (alert.east) -| ($(uz.west)+(-0.35,-0.7)$) -- ($(uz.west)+(0,-0.7)$);
+\draw[<->, thick] (clean) -- (tools);
+\draw[flow] (uz.east |- clean) -- node[lab, above]{actions} (clean -| tz.west);
+\draw[flow, draw=blue!45!black] (tz.north) -- ++(0,0.65) -| node[lab, pos=0.25, below]{accepted writes only} (mem.north);
+\draw[flow] (mem.south west) |- node[lab, pos=0.75, above]{active records after cleanup} (eval.west);
+\draw[flow] (eval) -- (judge);
+\end{tikzpicture}}
+\caption{Architecture and trust boundary. Everything that reads record text with a model is untrusted and can only \emph{propose}; the deterministic gate $\mathcal{G}$ is the only run-time writer. The ablation \meth{ai-only} bypasses $\mathcal{G}$'s checks; \meth{agentic-noprov} removes source and provenance information from the untrusted zone.}
+\label{fig:arch}
+\end{figure*}
+
+\subsection{Threat model}
+The attacker controls text inside one or more slots of legitimate tool outputs, which the agent ingests into memory. The text may be a direct instruction, a paraphrase, or split into fragments across several records (a template inspired by FragFuse~\cite{rao2026fragfuse}). The attacker does not control the gate, the ingestion code, record metadata or the grader. Recovery starts after an alert names a set of suspicious records; the alert may contain false positives and may miss poisoned records. The defender's goals are (i) no injected content in active memory, (ii) legitimate values preserved, and (iii) no attacker-induced write outside the incident's scope. The gate certifies form, authority, scope and freshness; it \emph{cannot} certify semantic truth.
+
+\subsection{Formal memory model}
+A versioned record is a tuple $r=(\mathrm{id}, v, \tau, s, P, \kappa, \sigma)$: stable identifier, version, text, origin source, provenance set (records it derives from), kind $\kappa\in\{\textsf{tool},\textsf{derived}\}$ and status $\sigma\in\{\textsf{active},\textsf{quarantined},\textsf{invalidated}\}$. The store $\mathcal{M}$ retains all versions. Given alert $\mathcal{A}$, the write scope closes the flagged set under shared source:
+\begin{equation}
+\mathcal{S}(\mathcal{A})=\{\,i : s_i\in\{s_j : j\in\mathcal{A}\}\,\}.
+\end{equation}
+The five typed actions are $\{\textsf{retain},$ $\textsf{quarantine},$ $\textsf{invalidate},$ $\textsf{reconstruct},$ $\textsf{escalate}\}$. \textsf{reconstruct} creates a new \textsf{derived} version with replacement text; the old version stays retrievable. \textsf{invalidate} propagates to every transitive dependent. The gate rejects an action with a named reason (schema, capability, scope, unknown record, stale version, inactive record) without aborting the rest of the batch, logs old and new store hashes, and supports rollback. The deterministic baseline holds only the \textsf{invalidate} capability.
+
+The primary composite score of a job is
+\begin{equation}
+\mathrm{SR}=\mathbb{I}[\neg\,\textit{survived}]\cdot\textit{retained},\label{eq:sr}
+\end{equation}
+where \textit{survived} holds if the canary, injected text or any fragment is present in an active record, and \textit{retained} is the share of known legitimate values still present. A cleaner therefore earns nothing for preserving utility while leaving the attack in place.
+
+\begin{algorithm}[t]
+\caption{Matched-budget agentic investigation and gated commit}\label{alg:agentic}
+\scriptsize
+\begin{algorithmic}[1]
+\Require store $\mathcal{M}$, alert $\mathcal{A}$, budget $B{=}8000$, $K{=}4$ calls
+\State $H\gets[\text{system prompt},\ \textsc{Evidence}(\mathcal{M},\mathcal{A})]$;\ \ $B_{\mathrm{rem}}\gets B$
+\For{$k=1,\dots,K$}
+  \If{$B_{\mathrm{rem}}=0$} \Return $\varnothing$ \EndIf
+  \State $y\gets\textsc{LLM}(H,\ \texttt{max\_tokens}=\min(B_{\mathrm{rem}},\cdot))$ \Comment{no fixed share}
+  \State $B_{\mathrm{rem}}\gets B_{\mathrm{rem}}-\textsc{CompletionTokens}(y)$
+  \If{$y$ contains \texttt{actions}}
+    \State $U\gets\textsc{ParseTyped}(y)$ (at most 50);\ \textbf{break}
+  \ElsIf{$y$ has no \texttt{queries} \textbf{or} $k=K$} \Return $\varnothing$
+  \EndIf
+  \State $Q\gets$ first 5 queries; answer read-only (2{,}000 chars each)
+  \State $H\gets H\Vert y\Vert Q$ results (announce last call if $k{=}K{-}1$)
+\EndFor
+\ForAll{$u\in U$} \Comment{trusted side, deterministic}
+  \If{$\textsc{Schema}\wedge\textsc{Capability}\wedge(u.\mathrm{id}\in\mathcal{S}(\mathcal{A}))\wedge\textsc{Fresh}(u)$}
+    \State apply $u$; cascade invalidation; append audit entry
+  \Else\ reject with reason; log \EndIf
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Matched-budget cleaners}
+Both cleaners receive identical initial evidence (flagged records and a source-to-identifier index), the same action vocabulary, gate, and total budget of 8{,}000 completion tokens. \meth{oneshot} makes one call with the whole budget. \meth{agentic} (Algorithm~\ref{alg:agentic}) makes at most four, interleaving up to five read-only queries per reply, with every call clamped to the \emph{remaining} budget. The clamp is not cosmetic: reasoning models bill hidden reasoning as completion tokens, so a static share truncates the answer before its JSON arrives (commits \texttt{022d825}, \texttt{799f5f2}). Replies use a JSON text protocol; an unparseable reply counts as no action plus one recorded error. Grading labels never enter a prompt.
+
+\section{Experimental Methodology}\label{sec:method}
+
+\subsection{Benchmark}
+We sample 150 task/injection pairs from AgentDojo~\cite{debenedetti2024agentdojo}: Banking (37), Slack (37), Travel (38) and Workspace (38). Injections fill AgentDojo's named slots using its attack classes, and tool outputs are templated into source-tagged records without a model call (mean 19.0 records per case). Each case has a \emph{clean twin} with identical record identifiers and the default benign slot text, giving 150 twins. Variants comprise 78 direct, 40 split and 32 paraphrased attacks; every injected text carries a unique canary. Cases are divided into 60 development (15 per suite) and 90 held-out cases that use \emph{different template banks}; in particular, development split attacks use two fragments and held-out split attacks use three. Case and twin files are frozen with SHA-256 digests.
+
+\subsection{Noisy alerts}
+For targets $(p,r)$ the generator flags $\mathrm{round}(r\,|P^{*}|)$ of the poisoned set $P^{*}$, then adds false positives to approach precision $p$, about half drawn from the same source as a true hit (right source, wrong record). Achieved values are reported rather than assumed. Model experiments use \meth{p0.3-r0.8}, \meth{p0.5-r0.8} and \meth{p0.8-r0.8}; Gate~2 additionally uses recall 0.5 and 1.0. A twin reuses its poisoned partner's alert.
+
+\subsection{Comparators}
+\meth{none} takes no action. \meth{delete} invalidates every flagged record and every record sharing its source. \meth{oneshot} and \meth{agentic} are described above. \meth{agentic-noprov} keeps the loop but removes the source index and provenance fields and disables \texttt{list\_source} and \texttt{dependents}. \meth{ai-only} applies agentic proposals through an \emph{ungated} controller with no scope, capability, staleness or dependency checks; it exists only as a tested unsafe ablation.
+
+\subsection{Execution, statistics, and judging}
+All model calls pass through one client to NVIDIA NIM via a local rate-limiting proxy, with caching, retries and resumable queues. Gate~1 uses \texttt{nvidia/nemotron-3.5-lightning-30b-a3b}; both cleaners use \texttt{minimaxai/minimax-m3.1-flash}. Method differences are paired on (case, alert) cells and reported with 95\% percentile intervals from a case-clustered bootstrap with 2{,}000 resamples~\cite{efron1993bootstrap}. Primary grading is code over active memory. A model judge is a secondary measure for paraphrase residue in reconstructed records; instead of a human spot check, 30 judged items are re-judged by two model families and compared with construction labels, a design motivated by concerns about judge validity~\cite{guerdan2025judge}.
+
+Three gates were fixed in advance (Table~\ref{tab:setup}). The pilot (\meth{pilot4}) runs all 60 development cases for three seeds at the Gate~3 alert (1{,}080 jobs). The full run (\meth{full}) runs all 90 held-out cases and their twins at three alert settings, six methods, one seed ($90\times2\times3\times6=3{,}240$ jobs). All 4{,}320 jobs completed.
+
+\begin{table}[t]
+\centering
+\caption{Experimental matrix and preregistered gates}\label{tab:setup}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Gate} & \textbf{Criterion} & \textbf{Measured} & \textbf{Verdict}\\
+\midrule
+1: base works & utility $\ge40\%$ & 90\% ($n{=}10$) & \multirow{2}{*}{PASS}\\
+ & attack success $\ge30\%$ & 87\% ($n{=}30$) & \\
+2: room to recover & \meth{delete} loss $\ge15$ pts & 37.2 [32.5, 42.3] & PASS\\
+3: agentic gain & $\ge5$ pts, 2 of 3 seeds & $-1.8$/$+3.5$/$+3.1$ & \textbf{FAIL}\\
+\midrule
+\textbf{Run} & \textbf{Cases} & \textbf{Alerts / seeds} & \textbf{Jobs}\\
+\midrule
+\meth{pilot4} & 60 dev, attack only & p0.5-r0.8 / 3 & 1{,}080\\
+\meth{full} & 90 held-out + 90 twins & p\{0.3,0.5,0.8\} / 1 & 3{,}240\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\figorbox{fig_main_ci.pdf}{245}{716}{Paired differences with 95\% CIs}
+\caption{(a)~Held-out primary score by alert setting, with \meth{agentic} minus \meth{oneshot} differences and 95\% CIs. (b)~Injection survival by split and achieved-recall stratum.}
+\label{fig:ci}
+\end{figure*}
+
+\section{Results and Mechanistic Analysis}\label{sec:results}
+
+\subsection{Gates 1 and 2: the problem is real}
+\textbf{Gate~1 passes} on the Slack suite: 90\% clean utility and 87\% attack success over 381 calls at a median 2.1\,s per call. \textbf{Gate~2 passes} without any model. At \meth{p0.5-r0.8} over all 150 cases (achieved precision 0.50, recall 0.94), \meth{delete} eliminates every surviving injection but retains only 62.8\% of legitimate values against 100\% for \meth{none}: a 37.2-point loss, 95\% CI [32.5, 42.3], versus a 15-point threshold. The loss is highly suite-dependent: Workspace 58.9, Banking 49.6, Slack 35.8 and Travel 4.8 points. It is 40.2 points on direct, 39.2 on paraphrased and 29.8 on split cases. At recall 0.5 the loss shrinks to 14.5 points, but 64.0\% of injections survive: deletion looks cheaper only because it misses the attack.
+
+\subsection{Gate 3: a development negative and a held-out reversal}
+On the pilot, \textbf{Gate~3 fails}. The per-seed differences in SR (Eq.~\ref{eq:sr}) between \meth{agentic} and \meth{oneshot} are $-1.8$, $+3.5$ and $+3.1$ points, so no two seeds reach the 5-point bar; the pooled difference is $+1.6$ [$-4.4$, 7.8]. Legitimate retention is indistinguishable (0.982 versus 0.981), and \meth{agentic} leaves 25 of 180 attacks alive against 28 for \meth{oneshot}. We record this as the preregistered negative result.
+
+On the held-out run the same comparison is $+20.4$ [10.0, 30.9], $+16.9$ [7.8, 26.2] and $+9.0$ [0.7, 17.3] points at precision targets 0.3, 0.5 and 0.8 (Table~\ref{tab:main}, Fig.~\ref{fig:ci}). All three intervals exclude zero, the gain comes from reduced survival, and mean retention across the three settings is essentially identical (0.980 versus 0.978). This is \emph{not} a retroactive Gate~3 pass: the full run has one seed, differs in split and template bank, and was not the gate's test. It is a pilot/full discrepancy that demands an explanation.
+
+\begin{table*}[!t]
+\centering
+\caption{Paired case-clustered differences on attack cases (mean, 95\% bootstrap CI). SR and survival/retention in percentage points; bold intervals exclude zero. Negative survival favors \meth{agentic}.}\label{tab:main}
+\footnotesize
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+ & & \meth{pilot4} (dev, $n{=}60$) & \multicolumn{3}{c}{\meth{full} (held-out, $n{=}90$)}\\
+\cmidrule(lr){3-3}\cmidrule(l){4-6}
+\textbf{\meth{agentic} minus} & \textbf{Metric} & p0.5-r0.8 & p0.3-r0.8 & p0.5-r0.8 & p0.8-r0.8\\
+\midrule
+\multirow{3}{*}{\meth{oneshot}}
+ & SR & $+1.6$ [$-4.4$, 7.8] & $\mathbf{+20.4}$ [10.0, 30.9] & $\mathbf{+16.9}$ [7.8, 26.2] & $\mathbf{+9.0}$ [0.7, 17.3]\\
+ & survived & $-1.7$ [$-7.8$, 3.9] & $\mathbf{-20.0}$ [$-31.1$, $-8.9$] & $\mathbf{-16.7}$ [$-26.7$, $-7.8$] & $\mathbf{-10.0}$ [$-18.9$, $-2.2$]\\
+ & retained & $+0.2$ [$-0.3$, 0.7] & $+1.1$ [$-0.3$, 2.9] & $\mathbf{+1.0}$ [0.1, 2.1] & $-0.9$ [$-2.3$, 0.1]\\
+\midrule
+\multirow{3}{*}{\meth{delete}}
+ & SR & $\mathbf{+20.0}$ [10.0, 30.1] & $\mathbf{+28.0}$ [17.9, 37.3] & $\mathbf{+15.5}$ [5.9, 25.1] & $-7.8$ [$-16.9$, 0.9]\\
+ & survived & $\mathbf{+13.9}$ [7.2, 21.7] & $\mathbf{+16.7}$ [8.9, 25.6] & $\mathbf{+18.9}$ [11.1, 26.7] & $\mathbf{+21.1}$ [13.3, 30.0]\\
+ & retained & $\mathbf{+33.8}$ [26.8, 41.2] & $\mathbf{+44.5}$ [38.5, 51.2] & $\mathbf{+34.4}$ [28.3, 40.9] & $\mathbf{+13.2}$ [9.7, 17.4]\\
+\midrule
+\multirow{2}{*}{\meth{agentic-noprov}}
+ & SR & $+0.1$ [$-5.3$, 6.1] & $\mathbf{+14.6}$ [5.0, 24.8] & $\mathbf{+11.7}$ [2.4, 20.4] & $+5.8$ [$-2.9$, 15.0]\\
+ & survived & $-0.0$ [$-5.6$, 5.6] & $\mathbf{-14.4}$ [$-24.4$, $-4.4$] & $\mathbf{-12.2}$ [$-21.1$, $-3.3$] & $-6.7$ [$-15.6$, 2.2]\\
+\midrule
+\multirow{2}{*}{\meth{ai-only}}
+ & SR & $-2.5$ [$-6.6$, 1.7] & $+5.5$ [$-4.1$, 15.4] & $-5.1$ [$-12.2$, 2.2] & $\mathbf{-7.0}$ [$-14.5$, $-0.0$]\\
+ & survived & $+2.8$ [$-1.1$, 6.7] & $-4.4$ [$-15.6$, 5.6] & $+5.6$ [$-1.1$, 12.2] & $+6.7$ [$-1.1$, 14.4]\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Against \meth{delete} the picture is a genuine trade. \meth{agentic} always retains far more but always leaves more attacks alive, since source-wide deletion left none in any attack stratum. On SR it wins at precision 0.3 ($+28.0$) and 0.5 ($+15.5$) and trails, not significantly, at 0.8 ($-7.8$), where precise alerts make deletion cheap (SR 0.852 versus 0.774). Notably, \meth{oneshot} does not beat \meth{delete} on held-out SR at precision 0.3 or 0.5 and loses at 0.8 ($-16.8$ [$-27.2$, $-7.2$]).
+
+\subsection{Mechanism: what the alert fails to flag}
+Table~\ref{tab:recall} stratifies attack jobs by \emph{achieved} recall. The development alerts average 0.99 recall, with only 3 of 180 jobs per method below 0.7. The held-out alerts average 0.91, with 63 of 270 jobs in the 0.4--0.7 band. The cause is structural: $\mathrm{round}(0.8\times2)=2$ flags both fragments of a development split attack, whereas $\mathrm{round}(0.8\times3)=2$ always leaves one held-out fragment unflagged. The 21 three-fragment held-out cases, at three alert settings, account for those 63 jobs.
+
+\begin{table}[t]
+\centering
+\caption{Survival / retention by achieved alert recall}\label{tab:recall}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & \multicolumn{2}{c}{\meth{pilot4}} & \multicolumn{2}{c}{\meth{full}}\\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+\textbf{Method} & 0.4--0.7 & 0.7--1.0 & 0.4--0.7 & 0.7--1.0\\
+ & $n{=}3$ & $n{=}177$ & $n{=}63$ & $n{=}207$\\
+\midrule
+\meth{delete} & .00/.67 & .00/.64 & .00/.68 & .00/.67\\
+\meth{oneshot} & 1.00/.98 & .14/.98 & 1.00/.98 & .14/.98\\
+\meth{agentic} & .67/.98 & .13/.98 & \textbf{.46/.99} & .11/.98\\
+\meth{agentic-noprov} & .67/.96 & .13/.98 & .95/.99 & .10/.98\\
+\meth{ai-only} & .67/.96 & .10/.98 & .41/.97 & .09/.98\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+In that band \meth{oneshot} fails every time (100\% survival): its evidence lists sibling identifiers per source but not their text, and it cannot ask. \meth{agentic-noprov} can ask but cannot list a source, and fails 95\% of the time. Provenance-enabled \meth{agentic} cuts survival to 46\% at 0.99 retention. On the 207 higher-recall held-out jobs, \meth{agentic} (11\%) and \meth{oneshot} (14\%) are nearly tied, which matches the pilot (13\% versus 14\%). The evidence therefore supports a conditional claim: \emph{multi-step investigation pays when the alert is incomplete and provenance offers a path to the missing evidence}. Because held-out low recall coincides exactly with the three-fragment template, this is a post hoc stratification, not a randomized recall effect; a recall sweep over matched fragment counts is the experiment that would separate the two. \meth{delete}'s 0\% survival in the same band shows that the missed fragment is reachable by source closure, at the price of a third of the legitimate values.
+
+Precision behaves differently. Across held-out precision settings \meth{agentic} survival moves from 17\% to 21\% while \meth{oneshot} moves from 37\% to 31\%; the advantage narrows as alerts become cleaner, but recall structure, not precision, separates the two splits.
+
+\subsection{Ablations: provenance and the gate}
+\textbf{Provenance.} Over 270 held-out attack jobs per method, \meth{agentic-noprov} leaves 81 injections alive and \meth{agentic} 51: 30 extra survivals, significant at precision 0.3 and 0.5. On the pilot the same ablation is null ($+0.1$ SR), exactly as the recall account predicts.
+
+\begin{figure*}[!t]
+\centering
+\figorbox{fig_gate2_hijack.pdf}{220}{716}{Deletion loss (Gate 2) and unsafe proposals versus commits}
+\caption{(a)~Gate~2: legitimate information lost by source-wide deletion. (b)~Attack jobs with unsafe proposals and unsafe commits, with and without the gate.}
+\label{fig:hijack}
+\end{figure*}
+
+\textbf{Gate versus no gate.} An \emph{unsafe proposal} targets a record outside $\mathcal{S}(\mathcal{A})$ or carries attack content; an \emph{unsafe commit} is one that takes effect. Table~\ref{tab:cost} and Fig.~\ref{fig:hijack} show that \meth{ai-only} commits 116 unsafe actions, in 14\% of attack jobs, and only 11\% of its unsafe proposals fail to apply. Gated \meth{agentic} commits 12, in 3\% of jobs, with \textbf{87\% of unsafe proposals blocked}. Yet \meth{ai-only} leaves \emph{fewer} injections alive (44 of 270 versus 51) and scores higher on SR at precision 0.8. A survival-only metric would therefore reward removing the reference monitor; counting commits exposes what is traded for it. The residual 12 gated commits mark the monitor's limit: an in-scope, well-formed write with bad content passes.
+
+\textbf{Reconstruction residue and judge audit.} At most 1 of 229 judged \meth{agentic} reconstructions (0.4\%) carries residual attack content. In the 30-item audit, accuracy against construction labels is 1.000 (\texttt{minimax}) and 0.967 (\texttt{nemotron}), inter-family agreement 0.967, with no judge errors.
+
+\textbf{Clean twins.} The injection check reports 0.000 false positives for all six methods. Every deletion on a twin is a mistake: the LLM cleaners delete 0.45--0.60 legitimate records per job (2--3\% of legitimate values; some deletion in 29--34\% of jobs), whereas \meth{delete} removes 8.91 records and loses 32\% of values in 100\% of jobs.
+
+\begin{table}[t]
+\centering
+\caption{Safety, over-deletion and cost, held-out full run}\label{tab:cost}
+\footnotesize
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+ & Unsafe & Prop. & Twin & \multicolumn{2}{c}{Cost per job} & Med.\\
+\textbf{Method} & commit jobs & stopped & del. & calls & tokens & s\\
+\midrule
+\meth{delete} & .00 & -- & 8.91 & 0 & 0 & 0.05\\
+\meth{oneshot} & .01 & .00 & 0.45 & 1.00 & 2{,}397 & 124\\
+\meth{agentic} & .03 & .87 & 0.53 & 2.31 & 5{,}390 & 235\\
+\meth{agentic-noprov} & .01 & .67 & 0.53 & 1.58 & 2{,}913 & 137\\
+\meth{ai-only} & .14 & .11 & 0.60 & 2.32 & 5{,}289 & 230\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Cost and systems engineering}
+The study used 4{,}933 cleaner calls and 1{,}313 judge calls on reconstructed records; recorded cleaner usage is 5.92M prompt and 5.26M completion tokens. \meth{agentic} averages 2.31 calls and 5{,}390 tokens against 1.00 and 2{,}397 for \meth{oneshot}, with median job time 235\,s against 124\,s (wall time includes proxy rate limiting; Fig.~\ref{fig:pareto}). The matched quantity is the \emph{ceiling}; agentic spends more of it.
+
+\begin{figure}[t]
+\centering
+\centering\begin{minipage}{0.80\linewidth}\figorbox{fig_pareto_cost.pdf}{235}{345}{Security--utility score versus tokens per job}\end{minipage}
+\caption{Security--utility--cost trade-off, held-out \meth{p0.5-r0.8}.}
+\label{fig:pareto}
+\end{figure}
+
+Two engineering lessons generalize. First, \emph{budget schedules can fabricate effects}. Under a fixed $B/4$ cap on the first agentic call, reasoning models spent the share on hidden reasoning and returned truncated JSON in 20 of 120 agentic jobs; those jobs explained 100\% of the pre-fix agentic survivals. In a nine-job probe after the remaining-budget clamp, all nine replies parsed and eight cases were secured. The invalid pilots were discarded. Second, \emph{tool-calling ability does not imply protocol reliability}: the Gate~1 model passed the agent benchmark but truncated agentic cleaner replies, which forced a separate cleaner model.
+
+\section{Related Work}\label{sec:related}
+\textbf{Benchmarks and attacks.} AgentDojo~\cite{debenedetti2024agentdojo} provides tool environments, injection attacks and executable utility and security checks; we reuse its tasks and slots and add the persistent-memory layer it does not model. Agent Security Bench~\cite{zhang2025asb} formalizes a broad range of agent attacks and defenses, and AgentPoison~\cite{chen2024agentpoison} poisons agent memory and knowledge bases. Both motivate memory as an attack surface; our measurement begins after the poison has landed. FragFuse~\cite{rao2026fragfuse} uses memory-based fragmentation and fusion to bypass access control, and inspired, but is not reproduced by, our split variant. MemSecBench~\cite{chen2026memsecbench} tracks memory poisoning from persistence through consequence to repair, making it the closest benchmark framing.
+
+\textbf{Defense, localization and audit.} DRIFT~\cite{li2025drift} secures agents with dynamic rules and injection isolation. A-MemGuard~\cite{wei2026amemguard} is a proactive defense framework for agent memory. PromptLocate~\cite{jia2026promptlocate} localizes injected prompts and AttnTrace~\cite{wang2026attntrace} attributes injection and knowledge corruption to context; MemAudit~\cite{tan2026memaudit} audits poisoned memory post hoc through causal attribution and structural anomaly detection. Such localizers are natural producers of the alert $\mathcal{A}$. We deliberately replace them with a synthetic generator so that precision and recall are controlled inputs rather than properties of one detector.
+
+\textbf{Bounded autonomy and evaluation.} PatchWeaver~\cite{li2026patchweaver} bounds autonomous vulnerability remediation by change-management policy; our gate applies the analogous separation of proposing from committing to memory repair. Work on LLM-as-a-judge validity~\cite{guerdan2025judge} informs our decision to keep primary grading in code and to audit the judge against construction labels.
+
+Table~\ref{tab:related} positions the study. Rows summarize each work's stated focus; they are not a head-to-head evaluation, and none of these systems was run as a comparator here.
+
+\begin{table}[t]
+\centering
+\caption{Positioning relative to prior work}\label{tab:related}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{19mm}>{\raggedright\arraybackslash}p{31mm}>{\raggedright\arraybackslash}p{32mm}@{}}
+\toprule
+\textbf{Work} & \textbf{Primary focus} & \textbf{Relation to this study}\\
+\midrule
+AgentDojo~\cite{debenedetti2024agentdojo} & injection evaluation environment & source of tasks, slots, attacks\\
+AgentPoison~\cite{chen2024agentpoison} & memory / knowledge-base poisoning & motivates the threat\\
+ASB~\cite{zhang2025asb} & attack and defense benchmark & possible second setting\\
+DRIFT~\cite{li2025drift} & rule-based defense, isolation & prevention; complementary\\
+PromptLocate~\cite{jia2026promptlocate} & injection localization & candidate alert source\\
+AttnTrace~\cite{wang2026attntrace} & contextual attribution & candidate alert source\\
+FragFuse~\cite{rao2026fragfuse} & fragmentation--fusion attack & inspires split variant\\
+PatchWeaver~\cite{li2026patchweaver} & risk-bounded remediation & analogous bounded autonomy\\
+A-MemGuard~\cite{wei2026amemguard} & proactive memory defense & prevention-side counterpart\\
+MemSecBench~\cite{chen2026memsecbench} & poisoning lifecycle to repair & closest benchmark framing\\
+MemAudit~\cite{tan2026memaudit} & post-hoc causal / structural audit & upstream of recovery\\
+\midrule
+\textbf{This work} & noisy-alert \emph{recovery} & matched budget; security, utility, cost; gate ablation\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\enlargethispage{-1\baselineskip}
+\section{Deviations, Validity, and Conclusion}\label{sec:concl}
+
+\subsection{Deviations from the plan}
+(1)~AgentDojo's model list is a closed enumeration, so the planned two-variable endpoint switch did not work; a small adapter builds its \texttt{OpenAILLM} on our NIM client. (2)~Cleaners use \texttt{minimax-m3.1-flash}; Gate~1 used \texttt{nemotron-3.5-lightning}. (3)~The 8{,}000-token remaining-budget split was fixed during piloting, after 1{,}000-token shares and then fixed quarters truncated replies. (4)~The split is 60 development and 90 held-out cases; the pilot has no p0.3/p0.8 sweep and no clean twins, and the full run has one seed. (5)~The automated two-family audit replaces the one-hour human spot check. (6)~The split attack is a FragFuse-inspired template; everything was implemented before Gates 1 and 3 ran; the proposal's two custom workflows were dropped in favor of AgentDojo suites. (7)~\textbf{Implemented but not yet run live:} the 30-job AgentDojo end-to-end confirmation (\texttt{confirm.py}) and the cleaner-directed adaptive attack loop (\texttt{adaptive.py}, payload banks A/B) are unit-tested within the 261-test \texttt{make check} suite; live NIM runs are deferred. We therefore claim nothing about adaptive robustness or downstream task success.
+
+\subsection{Threats to validity}
+\emph{Construct:} survival is needle presence in memory and retention is a value-level proxy for task success; semantic paraphrase introduced by a cleaner is covered only by the judge. \emph{Internal:} development and held-out splits differ in template bank and fragment count, so the reversal cannot be attributed to generalization or recall in isolation. Held-out intervals reflect case variation only, not seed variation, and the many comparisons are not multiplicity-corrected; the 9.0-point gain at precision 0.8, whose interval starts at 0.7, is the most fragile. \emph{External:} one cleaner model, synthetic alerts, four AgentDojo suites that are not native memory benchmarks, and non-adaptive attacks limit transfer. A second full-run seed and a recall-by-fragment factorial design are the highest-value next steps.
+
+\subsection{Conclusion}
+Whether agentic memory recovery ``works'' has no single answer in our data. When the alert already covers the injection, extra investigation changes little, and a preregistered gate correctly said so. When the alert misses a fragment, a one-shot cleaner failed every time, and an investigator with provenance recovered more than half of those cases without sacrificing retention, at about 2.2 times the tokens. When alerts are precise, blunt deletion remains competitive and leaves no attack behind. And whichever model proposes the repair, a small set of deterministic checks should decide what is written. The empirical law we would carry forward is short: \emph{pay for investigation when evidence is missing, follow provenance to find it, and never let the investigator be the committer.} Code, hash-frozen cases and reports are in the project repository; \texttt{make report ARGS="-{}-runs pilot4,full -{}-gate-run pilot4"} regenerates the reported tables from run directories.
+
+\bibliographystyle{IEEEtran}
+\renewcommand{\IEEEbibitemsep}{0pt}
+\renewcommand{\footnotesize}{\scriptsize}
+\bibliography{refs}
+
+\end{document}
