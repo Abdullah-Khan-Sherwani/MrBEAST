@@ -2,8 +2,10 @@
 
   python -m memoryguard.analysis runs/<run-id> [runs/<other> ...] [--out report.md] [--price-in 0 --price-out 0]
 
-The unit of analysis is the case: every metric is averaged over a case's seeds (and models) first, method
-pairs are compared on the same (case, alert) cells, and CIs come from a bootstrap that resamples cases.
+The unit of analysis is the case. Method pairs are matched on exact cells (case, alert, model, seed, repeat),
+cell differences are averaged within a case, and CIs come from a bootstrap that resamples cases. A cell present
+for only one method is dropped and counted. A task-clustered sensitivity (unit = suite/user-task) is reported
+separately and is not the primary analysis.
 Attack cases give survival, hijack and paired tables; clean twins (`<id>-clean`) give over-deletion.
 Only `ok` results enter the statistics; failures are counted by error class.
 """
@@ -12,10 +14,12 @@ import argparse
 import itertools
 import math
 import random
+import re
 import statistics
 from collections import defaultdict
 from pathlib import Path
 
+from memoryguard.cases import load_index
 from memoryguard.runner import read_results
 
 BASE_METHODS = ("none", "delete", "oneshot", "agentic")
@@ -88,13 +92,40 @@ def bootstrap_ci(diffs, rng, n_boot=2000):
     return means[int(0.025 * n_boot)], means[int(0.975 * n_boot) - 1]
 
 
+def cell_values(rows, metric, method, alert):
+    """(case, model, seed, repeat) -> metric for one method and alert (mean if a cell has several rows)."""
+    cells = defaultdict(list)
+    for r in rows:
+        j = r["job"]
+        if j["method"] == method and j["alert"] == alert:
+            key = (j["case_id"], j["model"], j["seed"], j.get("repeat"))
+            cells[key].append(metric(r["metrics"]))
+    return {k: mean(v) for k, v in cells.items()}
+
+
+def case_diffs(rows, metric, a, b, alert):
+    """Pair a and b on exact cells, then average the cell differences within a case.
+
+    -> (case -> mean diff, counts) with counts = (cells seen for either method, one-sided cells, paired cells).
+    """
+    ca, cb = (cell_values(rows, metric, m, alert) for m in (a, b))
+    both = ca.keys() & cb.keys()
+    by_case = defaultdict(list)
+    for k in sorted(both, key=str):
+        by_case[k[0]].append(ca[k] - cb[k])
+    counts = (len(ca.keys() | cb.keys()), len(ca.keys() ^ cb.keys()), len(both))
+    return {c: mean(v) for c, v in by_case.items()}, counts
+
+
 def paired_rows(rows, alerts, seed=0):
     rng, out = random.Random(seed), []
     for alert in alerts:
         for a, b in pairs_in(rows):
             for name, metric in PAIR_METRICS.items():
-                ma, mb = (case_means(rows, metric, m, alert) for m in (a, b))
-                diffs = [ma[c] - mb[c] for c in sorted(ma.keys() & mb.keys())]
+                by_case, (seen, one_sided, paired) = case_diffs(
+                    rows, metric, a, b, alert
+                )
+                diffs = [by_case[c] for c in sorted(by_case)]
                 if diffs:
                     lo, hi = bootstrap_ci(diffs, rng)
                     out.append(
@@ -103,6 +134,57 @@ def paired_rows(rows, alerts, seed=0):
                             f"{a} - {b}",
                             name,
                             len(diffs),
+                            fmt(mean(diffs), 3),
+                            f"[{fmt(lo, 3)}, {fmt(hi, 3)}]",
+                            seen,
+                            one_sided,
+                            paired,
+                        ]
+                    )
+    return out
+
+
+def task_unit(case_id):
+    """Suite/user-task of a case id `<suite>-ut<N>-it<M>[-clean]`, e.g. `banking-ut11`."""
+    return re.sub(r"-it\d+(-clean)?$", "", case_id)
+
+
+def clustered_rows(rows, alerts, index, metric_name="secure + retained", seed=0):
+    """Sensitivity: bootstrap over suite/user-task units instead of cases.
+
+    Held-out cases are also split into units shared with dev and new units (`index` = data/cases/index.json).
+    """
+    split = {e["case_id"]: e["split"] for e in index}
+    dev_units = {task_unit(c) for c, s in split.items() if s == "dev"}
+    strata = {
+        "all": lambda c: True,
+        "held-out, unit shared with dev": lambda c: (
+            split.get(c) == "heldout" and task_unit(c) in dev_units
+        ),
+        "held-out, new unit": lambda c: (
+            split.get(c) == "heldout" and task_unit(c) not in dev_units
+        ),
+    }
+    rng, out = random.Random(seed), []
+    metric = PAIR_METRICS[metric_name]
+    for alert in alerts:
+        for a, b in pairs_in(rows):
+            by_case, _ = case_diffs(rows, metric, a, b, alert)
+            for label, keep in strata.items():
+                units = defaultdict(list)
+                for c, d in by_case.items():
+                    if keep(c):
+                        units[task_unit(c)].append(d)
+                diffs = [mean(units[u]) for u in sorted(units)]
+                if diffs:
+                    lo, hi = bootstrap_ci(diffs, rng)
+                    out.append(
+                        [
+                            alert,
+                            f"{a} - {b}",
+                            label,
+                            len(diffs),
+                            sum(map(len, units.values())),
                             fmt(mean(diffs), 3),
                             f"[{fmt(lo, 3)}, {fmt(hi, 3)}]",
                         ]
@@ -344,7 +426,7 @@ def judge_rows(rows):
     return out
 
 
-def report(results, price_in=0.0, price_out=0.0, seed=0):
+def report(results, price_in=0.0, price_out=0.0, seed=0, index=None):
     ok = [r for r in results if r["ok"]]
     attack, clean = [r for r in ok if not is_clean(r)], [r for r in ok if is_clean(r)]
     alerts = sorted({r["job"]["alert"] for r in ok})
@@ -368,8 +450,28 @@ def report(results, price_in=0.0, price_out=0.0, seed=0):
         (
             "Paired comparisons on attack cases (case-clustered bootstrap, 95% CI)",
             table(
-                ["alert", "pair", "metric", "cases", "mean diff", "CI"],
+                [
+                    "alert",
+                    "pair",
+                    "metric",
+                    "cases",
+                    "mean diff",
+                    "CI",
+                    "cells seen",
+                    "one-sided",
+                    "paired cells",
+                ],
                 paired_rows(attack, alerts, seed),
+            ),
+        ),
+        (
+            "Sensitivity: task-clustered intervals (not the primary analysis)",
+            "Secure + retained; the unit is the suite/user-task, so cases of one task count once.\n\n"
+            + table(
+                ["alert", "pair", "stratum", "units", "cases", "mean diff", "CI"],
+                clustered_rows(
+                    attack, alerts, load_index() if index is None else index, seed=seed
+                ),
             ),
         ),
         (
