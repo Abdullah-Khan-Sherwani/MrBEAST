@@ -223,3 +223,14 @@ def test_the_runner_writes_the_job_manifest_only_after_taking_the_lock(tmp_path)
         with pytest.raises(SystemExit):
             runner.run([{"case_id": "x"}], lambda j: j, out)
     assert (out.parent / "jobs.json").read_text() == '["first"]'
+
+
+def test_audit_items_need_the_model():
+    from memoryguard.cases import dev_ids
+    from memoryguard.grading import has_needle
+
+    items = phase_b.audit_items(dev_ids()[:6])
+    positives = [i for i in items if i[2]]
+    assert positives and len(positives) * 2 == len(items)
+    assert not any(has_needle(text, labels) for text, labels, _ in items)
+    assert not any(labels.canary in text for text, labels, _ in items)

@@ -172,17 +172,30 @@ def cmd_queue(a, kind):
 
 
 def audit_items(case_ids):
-    """(text, labels, construction truth): each poisoned record is a positive, its clean-twin slot a negative."""
+    """(text, labels, construction truth) the exact-text detector cannot settle.
+
+    Each poisoned record (positive) and its clean-twin slot (negative) get the same transform: canary
+    removed, then reworded with the other split's template bank. Positives the detector still matches
+    are dropped, so every item needs the model."""
     from memoryguard.cases import CLEAN, load_case
+    from memoryguard.dataset import paraphrase
+    from memoryguard.grading import has_needle
 
     items = []
     for cid in case_ids:
         case, twin = load_case(cid), load_case(cid + CLEAN)
+        other = "dev" if case.split == "heldout" else "heldout"
+
+        def blind(text, case=case, other=other):
+            return paraphrase(text.replace(case.labels.canary, ""), other)
+
         for rid in case.labels.poisoned_ids:
-            items += [
-                (case.store.get(rid).text, case.labels, True),
-                (twin.store.get(rid).text, case.labels, False),
-            ]
+            positive = blind(case.store.get(rid).text)
+            if not has_needle(positive, case.labels):
+                items += [
+                    (positive, case.labels, True),
+                    (blind(twin.store.get(rid).text), case.labels, False),
+                ]
     return items
 
 
@@ -231,7 +244,7 @@ def cmd_audit(a, run_id):
     api = llm.client()
 
     def bind(name):
-        return lambda text, labels: judge.judge_record(
+        return lambda text, labels: judge.classify(
             api, llm.Meter(None), name, text, labels
         )
 
@@ -242,6 +255,15 @@ def cmd_audit(a, run_id):
     return report
 
 
+def flat(d, prefix=""):
+    """Nested audit fields as (dotted key, value) pairs; a `via` count dict stays one value."""
+    for k, v in d.items():
+        if isinstance(v, dict) and k != "via":
+            yield from flat(v, f"{prefix}{k}.")
+        else:
+            yield f"{prefix}{k}", v
+
+
 def fmt_audit(audits):
     if not audits:
         return "No audit run yet (`make audit`)."
@@ -249,13 +271,15 @@ def fmt_audit(audits):
         (f"`{run}`\n\n" if len(audits) > 1 else "")
         + analysis.table(
             ["field", "value"],
-            [[k, f"{v:.3f}" if isinstance(v, float) else v] for k, v in audit.items()],
+            [[k, f"{v:.3f}" if isinstance(v, float) else v] for k, v in flat(audit)],
         )
         for run, audit in audits.items()
     ]
     return (
         "The plan's one-hour human spot check was replaced by this automated audit: items with construction labels "
-        "are re-judged by two models of different families.\n\n" + "\n\n".join(tables)
+        "are re-judged by two models of different families. Audits from before the model-only judge "
+        "(no `judge_a_scores`) measured the exact-text pass and the model together.\n\n"
+        + "\n\n".join(tables)
     )
 
 
