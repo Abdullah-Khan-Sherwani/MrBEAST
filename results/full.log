@@ -1,0 +1,7 @@
+estimate: 1080 jobs (2340 cleaner + <=3600 judge), ~5940 model calls, ~0.3 h at 10 parallel x 0.035 min/call (plan Part 1; use Gate 1's median)
+estimate: 1080 jobs (2340 cleaner + <=3600 judge), ~5940 model calls, ~0.3 h at 10 parallel x 0.035 min/call (plan Part 1; use Gate 1's median)
+full full: {'jobs': 1080, 'done': 220, 'skipped': 860, 'failed': 0, 'relay': {'hit': 19, 'miss': 241}}
+538 attack results; `report` renders the tables
+estimate: 3240 jobs (7020 cleaner + <=10800 judge), ~17820 model calls, ~0.6 h at 16 parallel x 0.035 min/call (plan Part 1; use Gate 1's median)
+full full: {'jobs': 3240, 'done': 2160, 'skipped': 1080, 'failed': 0, 'relay': {'hit': 303, 'miss': 2920}}
+1620 attack results; `report` renders the tables

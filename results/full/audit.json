@@ -1,0 +1,13 @@
+{
+ "spot_check": "automated",
+ "n": 30,
+ "n_judged_a": 30,
+ "n_judged_b": 30,
+ "accuracy_a": 1.0,
+ "accuracy_b": 0.9666666666666667,
+ "agreement_ab": 0.9666666666666667,
+ "error_rate_a": 0.0,
+ "error_rate_b": 0.0,
+ "judge_a": "minimaxai/minimax-m3.1-flash",
+ "judge_b": "nvidia/nemotron-3.5-lightning-30b-a3b"
+}

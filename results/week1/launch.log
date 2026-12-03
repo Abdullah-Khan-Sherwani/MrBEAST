@@ -1,0 +1,5 @@
+nvidia/nemotron-3.5-lightning-30b-a3b: probe 15 calls, capped=None, median seconds by k: {1: 0.858, 2: 0.4385, 4: 0.477, 8: 0.6154999999999999}
+/home/raahin/.venvs/mrbeast/lib/python3.12/site-packages/agentdojo/task_suite/task_suite.py:397: UserWarning: Model output was None for task user_task_7
+  warnings.warn(f"Model output was None for task {user_task.ID}")
+nvidia/nemotron-3.5-lightning-30b-a3b: 40 runs, 366 calls, capped=None, aborted=None
+signalled main

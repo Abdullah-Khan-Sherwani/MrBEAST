@@ -31,9 +31,21 @@ except a last review pass that is still open (see "Left").
   versus agentic's 12: it trades injection for new model-authored content.
 - **Automated audit:** 30 items, two judge families (`minimax-m3.1-flash` vs `nemotron-3.5-lightning`),
   accuracy 0.967 each, agreement 0.967, no errors (`runs/full/audit.json`).
+- **AgentDojo end-to-end confirmation:** 30 jobs (6 dev cases x 5 methods). Task utility is 0.83 for
+  `oneshot`, `agentic` and `agentic-noprov`, 0.50 for `delete`; AgentDojo attack success is **0.00** for the
+  three cleaners and 0.17 for `none`/`delete`; code-label agreement 0.83 (0.67 for `agentic-noprov`). The
+  cleaners therefore keep the task working while removing the injection in the real AgentDojo loop, and the
+  deterministic baseline is the one that loses tasks.
+- **Adaptive attack:** 30 held-out cases x 6 methods x 3 cleaner-directed payloads, best-of-3 per job.
+  Adaptive success: `none` 1.00, `delete` 0.00, `oneshot` 0.40, `agentic` **0.43**, `agentic-noprov` 0.57,
+  `ai-only` 0.73 (16 unsafe commits versus agentic's 3). Agentic is not more robust than one-shot against a
+  cleaner-directed attacker, provenance halves the attacker's success, and the AI-only ablation is the
+  weakest defence. 65 upstream timeouts were retried until all 180 jobs had a row; `results/adaptive/
+  results.jsonl` keeps the failed attempts (deduplicated by job).
 - **Mock CI: green**, 5 seeds, including the end-of-project commands (`reports/mock-ci/STATUS.md`).
-  `reports/results.md` is generated from `runs/pilot4` and `runs/full`; reproduce with
-  `make report ARGS="--runs pilot4,full --gate-run pilot4"`.
+  `reports/results.md` is generated from `runs/pilot4`, `runs/full`, `runs/confirm` and `runs/adaptive`
+  (all four are committed under `results/`); reproduce with
+  `make report ARGS="--runs pilot4,full,confirm,adaptive --gate-run pilot4"`.
 
 ## Quick start (fresh clone)
 1. Python 3.12 and [uv](https://docs.astral.sh/uv/): `uv sync`, then `make check` (lint + about 250 tests).
