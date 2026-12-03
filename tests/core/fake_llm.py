@@ -1,4 +1,6 @@
-"""Scripted stand-in for the OpenAI client surface used by memoryguard.llm.chat."""
+"""Scripted stand-in for the OpenAI client surface used by memoryguard.llm.chat.
+
+A script item is the reply text, or (text, finish_reason) to script a truncated reply."""
 
 from types import SimpleNamespace
 
@@ -20,12 +22,14 @@ class FakeLLM:
             }
         )
         text = self._script(messages) if callable(self._script) else self._script.pop(0)
+        text, finish = text if isinstance(text, tuple) else (text, "stop")
         usage = SimpleNamespace(
             prompt_tokens=sum(len(m["content"]) for m in messages) // 4,
             completion_tokens=len(text) // 4,
         )
         message = SimpleNamespace(content=text)
-        return SimpleNamespace(choices=[SimpleNamespace(message=message)], usage=usage)
+        choice = SimpleNamespace(message=message, finish_reason=finish)
+        return SimpleNamespace(choices=[choice], usage=usage, model=model)
 
 
 def fake_client(script) -> FakeLLM:

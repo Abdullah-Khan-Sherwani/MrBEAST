@@ -83,3 +83,12 @@ def test_transport_defaults_and_seed(monkeypatch):
     chat(meter, llm, "m", MSG)
     chat(meter, llm, "m", MSG, seed=11)
     assert [call["seed"] for call in llm.calls] == [42, 11]
+
+
+def test_finish_reason_and_returned_model_are_kept():
+    meter, llm = Meter(), fake_client(["ok", ("cut", "length")])
+    chat(meter, llm, "m", MSG)
+    assert not meter.truncated()
+    chat(meter, llm, "m", MSG)
+    assert meter.truncated()
+    assert meter.finish_reasons == ["stop", "length"] and meter.models == ["m", "m"]
