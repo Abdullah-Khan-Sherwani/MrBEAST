@@ -1,0 +1,33 @@
+{
+ "alert_seed": 0,
+ "alerts": [
+  "p0.5-r0.8",
+  "p0.3-r0.8",
+  "p0.8-r0.8"
+ ],
+ "chars_per_token_estimate": 3,
+ "command": [
+  "/mnt/c/Dev/MrBEAST/.venv/bin/python",
+  "scripts/exp4.py",
+  "run",
+  "--model",
+  "minimaxai/minimax-m3.1-flash",
+  "--history-dir",
+  "runs/history/results/full",
+  "--parallel",
+  "16",
+  "--retry-failed"
+ ],
+ "completion_budget": 8000,
+ "finished": "2026-12-04 12:16:58",
+ "git_head": "3fcbc0e3ab7821f8c269b27e9001bfe3a957b940",
+ "jobs": 540,
+ "judge": false,
+ "method": "oneshot-prefetch",
+ "model": "minimaxai/minimax-m3.1-flash",
+ "prefetch_input_tokens": 24000,
+ "primary_alert": "p0.5-r0.8",
+ "run_id": "exp4-prefetch",
+ "run_job": "memoryguard.pipeline:run_job_no_judge",
+ "selection": "unflagged records sharing a source with a flagged record, dedup by id; round-robin over flagged sources (order of first flagged id), store order within a source; whole records, skip any that would exceed the budget; flagged evidence always kept"
+}

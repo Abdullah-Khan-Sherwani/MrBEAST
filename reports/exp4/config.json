@@ -7,14 +7,19 @@
  ],
  "chars_per_token_estimate": 3,
  "command": [
-  "/home/user/MrBEAST/.venv/bin/python3",
+  "/mnt/c/Dev/MrBEAST/.venv/bin/python",
   "scripts/exp4.py",
-  "prepare",
+  "run",
   "--model",
-  "minimaxai/minimax-m3.1-flash"
+  "minimaxai/minimax-m3.1-flash",
+  "--history-dir",
+  "runs/history/results/full",
+  "--parallel",
+  "16",
+  "--retry-failed"
  ],
  "completion_budget": 8000,
- "git_head": "e807a35e30012712c3933081a2b92ffbf3b1cdc9",
+ "git_head": "3fcbc0e3ab7821f8c269b27e9001bfe3a957b940",
  "jobs": 540,
  "judge": false,
  "method": "oneshot-prefetch",

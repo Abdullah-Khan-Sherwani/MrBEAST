@@ -14,14 +14,8 @@
  "cases": 180,
  "comparison": "paired by case and alert, case-clustered bootstrap",
  "flags": [],
- "history_run": "results/full",
- "launch_log": [
-  "estimate: 1080 jobs (2340 cleaner + <=3600 judge), ~5940 model calls, ~0.3 h at 10 parallel x 0.035 min/call (plan Part 1; use Gate 1's median)",
-  "estimate: 1080 jobs (2340 cleaner + <=3600 judge), ~5940 model calls, ~0.3 h at 10 parallel x 0.035 min/call (plan Part 1; use Gate 1's median)",
-  "full full: {'jobs': 1080, 'done': 220, 'skipped': 860, 'failed': 0, 'relay': {'hit': 19, 'miss': 241}}",
-  "estimate: 3240 jobs (7020 cleaner + <=10800 judge), ~17820 model calls, ~0.6 h at 16 parallel x 0.035 min/call (plan Part 1; use Gate 1's median)",
-  "full full: {'jobs': 3240, 'done': 2160, 'skipped': 1080, 'failed': 0, 'relay': {'hit': 303, 'miss': 2920}}"
- ],
+ "history_run": "runs/history/results/full",
+ "launch_log": null,
  "manifest": true,
  "manifest_jobs": 3240,
  "model": "minimaxai/minimax-m3.1-flash",
@@ -93,6 +87,7 @@
  "twin_alert_mismatches": [],
  "unverified": [
   "model request settings (temperature, max_tokens, no seed) come from code, not logs",
+  "launch log missing: the launch command is not checked",
   "historical job seconds include judge calls: not comparable with cleaner-only time"
  ]
 }
