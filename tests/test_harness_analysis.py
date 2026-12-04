@@ -259,3 +259,13 @@ def test_task_clustering_groups_cases_of_one_user_task():
     assert out["all"][3:6] == [2, 3, "0.200"]  # 2 units: mean(0.3, 0.1) over 3 cases
     assert out["held-out, unit shared with dev"][3:5] == [1, 1]
     assert out["held-out, new unit"][3:5] == [1, 1]
+
+
+def test_error_class_names_the_provider_error_inside_the_wrapper():
+    from memoryguard.analysis import error_class
+
+    old = {"error": "APITimeoutError: Request timed out."}
+    new = {"error": "ProviderError: APITimeoutError: Request timed out."}
+    assert error_class(old) == error_class(new) == "APITimeoutError"
+    assert error_class({"error": "ValueError: bad alert"}) == "ValueError"
+    assert error_class({"error": None}) == "unknown"

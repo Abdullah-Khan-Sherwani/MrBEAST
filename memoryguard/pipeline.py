@@ -148,6 +148,7 @@ def _adaptive(job, client, root, judge) -> tuple[dict, llm.Meter]:
         total.completion_tokens += meter.completion_tokens
         total.elapsed += meter.elapsed
         total.judge_elapsed += meter.judge_elapsed
+        total.request_ids += meter.request_ids
     best |= {
         "adaptive_tries": tries,
         "adaptive_success": any(
@@ -170,6 +171,7 @@ def run_job(job: dict, *, client=None, root=ROOT, judge: bool = True) -> dict:
             "completion_tokens": meter.completion_tokens,
             "cleaner_seconds": meter.elapsed,  # model-call time only, judge excluded
             "judge_seconds": meter.judge_elapsed,
+            "request_ids": meter.request_ids,  # cleaner calls only; judge calls have their own meter
         }
     except Exception as e:  # noqa: BLE001  a failed job must not kill the run
         out |= {"ok": False, "error": f"{type(e).__name__}: {e}"[:200]}

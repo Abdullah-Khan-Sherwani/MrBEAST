@@ -71,11 +71,13 @@ labels. `none`/`delete` make no model call; `delete` goes through the gate as ca
 Cleaners propose to the gate as `cleaner`; scope = alert ids plus ids sharing a source with one. Extra metrics:
 `alert_wrong_source, alert_ids, cleaner_errors, cleaner_unparsed, cleaner_outcome, cleaner_truncated, models_returned,
 queries, applied, rejected, changed_records, quoted_reasons` (+ `prefetch_*` ids for `oneshot-prefetch`); the
-result's `cleaner_seconds` is cleaner model-call time and `judge_seconds` judge time. The job `seed` is the alert
+result's `cleaner_seconds` is cleaner model-call time, `judge_seconds` judge time, and `request_ids` the provider's
+response id per cleaner call. The job `seed` is the alert
 seed only; an optional job key `repeat` is the model-repeat seed sent with every cleaner call (absent: no seed is
 sent, so historical cache keys still match). `run_job_no_judge` skips the judge. With `judge`, reconstructed records the label
 detectors miss are judged on a separate meter (`residue_records, residue_carry, residue_unresolved, judge_calls`; not in `calls`).
-Any exception gives `ok: false`, `error: "<Class>: <msg[:200]>"`, `metrics: {}`.
+Any exception gives `ok: false`, `error: "<Class>: <msg[:200]>"`, `metrics: {}`. `llm.chat` raises `ProviderError`
+(message `<SDK class>: <msg>`) for any provider failure; `analysis.error_class` groups it under the SDK class, as before.
 
 ## Ablations
 `agentic-noprov` = the agentic cleaner (same budget, <= 4 calls, same gate and scope) with `provenance=False`: no

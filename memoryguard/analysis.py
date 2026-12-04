@@ -426,6 +426,13 @@ def judge_rows(rows):
     return out
 
 
+def error_class(row) -> str:
+    """The failing exception's class; a `ProviderError` is named by the provider error it wraps,
+    so failures group the same way in runs from before and after `llm.ProviderError`."""
+    parts = (row["error"] or "unknown").split(": ")
+    return parts[1] if parts[0] == "ProviderError" and len(parts) > 2 else parts[0]
+
+
 def report(results, price_in=0.0, price_out=0.0, seed=0, index=None):
     ok = [r for r in results if r["ok"]]
     attack, clean = [r for r in ok if not is_clean(r)], [r for r in ok if is_clean(r)]
@@ -433,7 +440,7 @@ def report(results, price_in=0.0, price_out=0.0, seed=0, index=None):
     errors = defaultdict(int)
     for r in results:
         if not r["ok"]:
-            errors[(r["error"] or "unknown").split(":")[0]] += 1
+            errors[error_class(r)] += 1
     failures = ", ".join(f"{k}: {v}" for k, v in sorted(errors.items())) or "none"
     sections = [
         (

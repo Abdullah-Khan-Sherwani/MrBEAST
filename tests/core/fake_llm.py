@@ -29,7 +29,8 @@ class FakeLLM:
         )
         message = SimpleNamespace(content=text)
         choice = SimpleNamespace(message=message, finish_reason=finish)
-        return SimpleNamespace(choices=[choice], usage=usage, model=model)
+        rid = f"fake-{len(self.calls)}"
+        return SimpleNamespace(choices=[choice], usage=usage, model=model, id=rid)
 
 
 def fake_client(script) -> FakeLLM:

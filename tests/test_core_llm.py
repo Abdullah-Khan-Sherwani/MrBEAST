@@ -1,7 +1,7 @@
 import pytest
 from core.fake_llm import FakeLLM, fake_client
 
-from memoryguard.llm import BudgetExceeded, Meter, chat, client
+from memoryguard.llm import BudgetExceeded, Meter, ProviderError, chat, client
 
 MSG = [{"role": "user", "content": "x" * 40}]
 
@@ -92,3 +92,49 @@ def test_finish_reason_and_returned_model_are_kept():
     chat(meter, llm, "m", MSG)
     assert meter.truncated()
     assert meter.finish_reasons == ["stop", "length"] and meter.models == ["m", "m"]
+
+
+def test_provider_failures_surface_as_provider_error_with_the_cause():
+    import httpx
+    import openai
+
+    def fail(messages):
+        request = httpx.Request("POST", "http://x")
+        raise openai.APITimeoutError(request=request)
+
+    meter = Meter()
+    with pytest.raises(ProviderError, match="APITimeoutError") as e:
+        chat(meter, fake_client(fail), "m", MSG)
+    assert isinstance(e.value.__cause__, openai.APITimeoutError)
+    assert meter.calls == 0 and meter.request_ids == []
+
+
+def test_request_ids_are_recorded_per_call():
+    meter, llm = Meter(), fake_client(["a", "b"])
+    chat(meter, llm, "m", MSG)
+    chat(meter, llm, "m", MSG)
+    assert meter.request_ids == ["fake-1", "fake-2"]
+
+
+def test_no_memoryguard_module_imports_the_sdk_except_llm():
+    """docs/memoryguard.md: model calls and provider types stay behind llm.py."""
+    import ast
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent / "memoryguard"
+    offenders = []
+    for file in root.glob("*.py"):
+        if file.name == "llm.py":
+            continue
+        for node in ast.walk(ast.parse(file.read_text())):
+            names = (
+                [a.name for a in node.names]
+                if isinstance(node, ast.Import)
+                else [node.module or ""]
+                if isinstance(node, ast.ImportFrom)
+                else []
+            )
+            offenders += [
+                f"{file.name}: {n}" for n in names if n.split(".")[0] == "openai"
+            ]
+    assert offenders == []

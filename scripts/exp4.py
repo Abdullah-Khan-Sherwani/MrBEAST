@@ -203,9 +203,7 @@ def verify(a):
             "jobs": len(rs),
             "failed": sum(not r["ok"] for r in rs),
             "failed_by_class": dict(
-                Counter(
-                    (r["error"] or "unknown").split(":")[0] for r in rs if not r["ok"]
-                )
+                Counter(analysis.error_class(r) for r in rs if not r["ok"])
             ),
             "completed_with_cleaner_errors": sum(
                 r["ok"] and r["metrics"].get("cleaner_errors", 0) > 0 for r in rs
