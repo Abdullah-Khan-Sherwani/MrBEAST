@@ -120,3 +120,22 @@ def test_parsed_truncation_failed_history_and_unscheduled_rows(tmp_path):
         "| replay, truncated jobs excluded | p0.5-r0.8 | agentic - oneshot | 5 | 0.500 |"
         in text
     )
+
+
+def test_later_run_is_paired_with_both_agentic_samples(tmp_path):
+    hist, rep, later = [], [], []
+    for i in range(5):
+        hist.append(row(f"c{i}", "agentic", legit_retained=0.9, **TELEMETRY))
+        rep.append(row(f"c{i}", "agentic", legit_retained=0.7, **TELEMETRY))
+        later.append(row(f"c{i}", "oneshot-prefetch", legit_retained=0.8, **TELEMETRY))
+    for name, rows in (("h", hist), ("r", rep), ("l", later)):
+        write(tmp_path / name, rows)
+    text = validity.report(tmp_path / "h", tmp_path / "r", tmp_path / "l")
+    assert (
+        "| historical agentic | p0.5-r0.8 | agentic - oneshot-prefetch | 5 | 0.100 |"
+        in text
+    )
+    assert (
+        "| replayed agentic | p0.5-r0.8 | agentic - oneshot-prefetch | 5 | -0.100 |"
+        in text
+    )

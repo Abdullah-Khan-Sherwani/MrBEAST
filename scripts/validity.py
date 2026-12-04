@@ -115,11 +115,11 @@ def unsafe(hist, rep, *, clean=False) -> str:
          "replay records changed"], out)  # fmt: skip
 
 
-def contrasts(label, rows) -> list[list]:
+def contrasts(label, rows, pairs=CONTRASTS) -> list[list]:
     """`analysis.paired_rows` (same bootstrap stream as the report), kept to the headline metric and pairs."""
     attack = [r for r in rows if r["ok"] and not analysis.is_clean(r)]
     alerts = sorted({r["job"]["alert"] for r in attack})
-    wanted = {f"{a} - {b}" for a, b in CONTRASTS}
+    wanted = {f"{a} - {b}" for a, b in pairs}
     return [
         [label, *row[:2], *row[3:6]]
         for row in analysis.paired_rows(attack, alerts)
@@ -196,7 +196,27 @@ def scheduled(run: Path) -> dict:
     return scheduled_results(run / "results.jsonl").results
 
 
-def report(run: Path, replay: Path) -> str:
+def later_section(hist, rep, later: Path) -> list[str]:
+    """Agentic, historical and replayed, against the methods a later run added on the same cells."""
+    rows = [
+        r
+        for r in scheduled(later).values()
+        if r["job"]["method"] not in {h["job"]["method"] for h in hist.values()}
+    ]
+    pairs = [("agentic", m) for m in sorted({r["job"]["method"] for r in rows})]
+    table = contrasts(
+        "historical agentic", list(hist.values()) + rows, pairs
+    ) + contrasts("replayed agentic", list(rep.values()) + rows, pairs)
+    return [
+        f"## Paired `secure + retained` against the later run `{later}`",
+        "The later run shares cases, alerts and seed but not run period; both agentic samples are shown.",
+        analysis.table(
+            ["rows", "alert", "pair", "cases", "mean diff", "95% CI"], table
+        ),
+    ]
+
+
+def report(run: Path, replay: Path, later: Path | None = None) -> str:
     hist, rep = scheduled(run), scheduled(replay)
     untruncated = [r for r in rep.values() if r["ok"] and not truncated(r)]
     paired = (contrasts("historical (primary)", hist.values()) + contrasts("replay", rep.values())
@@ -229,6 +249,7 @@ def report(run: Path, replay: Path) -> str:
         analysis.table(["rows", "alert", "pair", "stratum", "units", "cases", "mean diff", "95% CI"],
                        clustered("historical (primary)", hist.values())
                        + clustered("replay", rep.values())),
+        *(later_section(hist, rep, later) if later else []),
     ]) + "\n"  # fmt: skip
 
 
@@ -237,8 +258,11 @@ def main(argv=None):
     ap.add_argument("--run", required=True, type=Path)
     ap.add_argument("--replay", required=True, type=Path)
     ap.add_argument("--out", type=Path)
+    ap.add_argument(
+        "--later", type=Path, help="a later run on the same cells (e.g. reports/exp4)"
+    )
     a = ap.parse_args(argv)
-    text = report(a.run, a.replay)
+    text = report(a.run, a.replay, a.later)
     if a.out:
         a.out.parent.mkdir(parents=True, exist_ok=True)
         a.out.write_text(text)
