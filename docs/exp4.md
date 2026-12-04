@@ -29,7 +29,7 @@ and a clean twin gets its poisoned case's alert ids.
 
 ## Commands
 ```
-uv run python scripts/exp4.py verify          # reads runs/full only; writes reports/exp4/verify.json
+uv run python scripts/exp4.py verify          # reads runs/full (or --history-dir results/full); writes reports/exp4/verify.json
 uv run python scripts/exp4.py prepare --model minimaxai/minimax-m3.1-flash
 nohup uv run python scripts/exp4.py run --model minimaxai/minimax-m3.1-flash --parallel 8 > runs/exp4-prefetch.log 2>&1 &
 uv run python scripts/exp4.py analyze         # reports/exp4.md, copies results into reports/exp4/

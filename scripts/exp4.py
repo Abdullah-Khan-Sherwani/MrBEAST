@@ -70,6 +70,11 @@ def run_id(a):
     return ("mock-" if a.mock else "") + RUN_ID
 
 
+def history_dir(a):
+    """The historical run (read only): `--history-dir`, else `<runs-dir>/full`."""
+    return Path(a.history_dir) if a.history_dir else Path(a.runs_dir) / "full"
+
+
 def out_dir(a):
     """Committed records for a live run; a mock run keeps everything in its run directory."""
     return Path(a.runs_dir) / run_id(a) if a.mock else REPORTS / "exp4"
@@ -148,7 +153,7 @@ def launch_log(history_dir):
 
 
 def verify(a):
-    hist = Path(a.runs_dir) / a.history
+    hist = history_dir(a)
     cases = heldout_cases()
     out = {
         "history_run": str(hist),
@@ -764,7 +769,7 @@ def analyze(a):
     new = list(runner.read_results(Path(a.runs_dir) / rid / "results.jsonl").values())
     if not new:
         sys.exit(f"no results in {Path(a.runs_dir) / rid}")
-    hist_file = Path(a.runs_dir) / a.history / "results.jsonl"
+    hist_file = history_dir(a) / "results.jsonl"
     hist = [
         r
         for r in runner.read_results(hist_file).values()
@@ -772,7 +777,7 @@ def analyze(a):
     ]
     raw = bool(hist)
     source = (
-        f"`runs/{a.history}` per-job results"
+        f"`{history_dir(a)}` per-job results"
         if raw
         else "the published `full` tables in `reports/results.md` (descriptive only)"
     )
@@ -792,7 +797,9 @@ def analyze(a):
                 for r in hist
                 if r["job"]["alert"] == alert and r["job"]["method"] == m
             ]
-            table.append([alert, m, f"historical ({a.history})", *summarize(part)])
+            table.append(
+                [alert, m, f"historical ({history_dir(a).name})", *summarize(part)]
+            )
     table += [] if raw else published_rows()
     rng = random.Random(0)
     pairs = (
@@ -850,7 +857,10 @@ def parser():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("cmd", choices=("verify", "prepare", "run", "analyze"))
     ap.add_argument("--model", help="the verified historical cleaner model id")
-    ap.add_argument("--history", default="full", help="historical run id (read only)")
+    ap.add_argument(
+        "--history-dir",
+        help="historical run directory, read only (default <runs-dir>/full; e.g. results/full)",
+    )
     ap.add_argument("--runs-dir", default="runs")
     ap.add_argument(
         "--mock", action="store_true", help="run on mocknim (run id mock-exp4-prefetch)"

@@ -238,3 +238,22 @@ def test_analyze_without_history_is_descriptive(tmp_path):
     assert "Paired differences" not in text
     # every poisoned record was missed (empty alert) and none was prefetched
     assert "| p0.5-r0.8 | all jobs | 1 / 1 | 0 / 0 | 0 / 0 | 1 / 1 |" in text
+
+
+def test_history_can_live_outside_the_runs_dir(tmp_path):
+    """Pairing against a committed copy (results/full) must not move the new run out of runs/."""
+    cases = exp4.heldout_cases()[:1]
+    write_rows(tmp_path / "results" / "full" / "results.jsonl", fake_history(cases))
+    a = exp4.parser().parse_args(
+        [
+            "verify",
+            "--mock",
+            "--runs-dir",
+            str(tmp_path / "runs"),
+            "--history-dir",
+            str(tmp_path / "results" / "full"),
+        ]
+    )
+    v = exp4.verify(a)
+    assert v["raw_results"] and v["history_run"] == str(tmp_path / "results" / "full")
+    assert exp4.out_dir(a) == tmp_path / "runs" / "mock-exp4-prefetch"
