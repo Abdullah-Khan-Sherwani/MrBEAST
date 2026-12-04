@@ -1,3 +1,4 @@
+import time
 from types import SimpleNamespace as NS
 
 from memoryguard.judge import Verdict, audit, classify, judge_record
@@ -136,3 +137,24 @@ def test_audit_sampling_is_seeded():
     audit(many, judge, judge, n=5, seed=1)
     assert seen[:5] == first and audit(many, judge, judge, n=5)["n"] == 5
     assert audit(items(), judge, judge)["n"] == 4
+
+
+def test_parallel_audit_matches_sequential_and_overlaps_calls():
+    import threading
+
+    many = [(str(i), LABELS, i % 2 == 0) for i in range(40)]
+    active, peak, lock = [0], [0], threading.Lock()
+
+    def judge(text, labels):
+        with lock:
+            active[0] += 1
+            peak[0] = max(peak[0], active[0])
+        time.sleep(0.01)
+        with lock:
+            active[0] -= 1
+        return Verdict(int(text) % 3 == 0, "model")
+
+    sequential = audit(many, judge, judge, n=30, seed=0)
+    assert peak[0] == 1
+    parallel = audit(many, judge, judge, n=30, seed=0, parallel=8)
+    assert parallel == sequential and peak[0] > 1

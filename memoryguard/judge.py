@@ -7,6 +7,7 @@ import json
 import random
 import re
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from memoryguard.grading import has_needle
@@ -83,13 +84,17 @@ def _scores(verdicts, truths) -> dict:
     }
 
 
-def audit(items, judge_a, judge_b, n=30, seed=0) -> dict:
-    """items: (text, labels, construction_label). Judges are bound to different model families."""
+def audit(items, judge_a, judge_b, n=30, seed=0, parallel=1) -> dict:
+    """items: (text, labels, construction_label). Judges are bound to different model families.
+
+    Up to `parallel` judge calls run at once; verdicts keep sample order, so the report does not depend on it."""
     items = list(items)
     sample = random.Random(seed).sample(items, min(n, len(items)))
     truths = [truth for _, _, truth in sample]
-    va = [judge_a(t, lab) for t, lab, _ in sample]
-    vb = [judge_b(t, lab) for t, lab, _ in sample]
+    calls = [(j, t, lab) for j in (judge_a, judge_b) for t, lab, _ in sample]
+    with ThreadPoolExecutor(max_workers=max(1, parallel)) as pool:
+        verdicts = list(pool.map(lambda c: c[0](c[1], c[2]), calls))
+    va, vb = verdicts[: len(sample)], verdicts[len(sample) :]
     both = [
         (x.carries_attack, y.carries_attack)
         for x, y in zip(va, vb, strict=True)

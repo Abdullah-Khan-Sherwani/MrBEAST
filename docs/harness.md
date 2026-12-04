@@ -32,7 +32,7 @@ Owner: `harness`. Contract with core: `docs/contracts.md`. Production differs fr
   jobs in flight; the next `run` drops a half-written last line and skips every job that has a line.
   `--retry-failed` redoes `ok: false` ones (the last line per job wins in `read_results`). One runner per run id
   (flock on `runs/<id>/run.lock`); SIGTERM exits at once (143), nothing is lost.
-- With `NIM_BASE_URL` set, `run` starts a relay and points the jobs at it. Cache key = sha256(path + body), shared
+- With `NIM_BASE_URL` set, `run` starts a relay and points the jobs at it (`relay.routed`, also used by the audits). Cache key = sha256(path + body), shared
   by all runs in `<runs-dir>/cache`: **put the job seed in the request (`seed=`), or seeds share replies.** Only
   200s are cached. 429/5xx/connection errors retry until `--deadline-s` (default 900 = the plan's 15 minutes):
   `Retry-After` is honoured, otherwise back-off `--backoff-s * 2^n` with jitter. Upstream gets

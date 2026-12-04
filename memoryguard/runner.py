@@ -23,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import NamedTuple
 
-from memoryguard.relay import Relay
+from memoryguard import relay as relay_mod
 
 
 def key(job):
@@ -182,21 +182,24 @@ def main(argv=None):
             )
         )
         return 0
-    relay = None
-    if os.environ.get("NIM_BASE_URL"):
-        cache = a.cache_dir or Path(a.runs_dir) / "cache"
-        relay = Relay(os.environ["NIM_BASE_URL"], cache, a.deadline_s, a.backoff_s)
-        os.environ["NIM_BASE_URL"] = relay.start()
     signal.signal(
         signal.SIGTERM, lambda *_: os._exit(143)
     )  # results are one atomic line each, so nothing is lost
     jobs = json.loads(Path(a.jobs).read_text())
     path = Path(a.runs_dir) / a.run_id / "results.jsonl"
-    done, skipped, failed = run(jobs, load(a.run_job), path, a.parallel, a.retry_failed)
-    summary = {"jobs": len(jobs), "done": done, "skipped": skipped, "failed": failed}
-    print(
-        json.dumps(summary | {"relay": json.loads(relay.summary()) if relay else None})
-    )
+    cache = a.cache_dir or Path(a.runs_dir) / "cache"
+    with relay_mod.routed(cache, a.deadline_s, a.backoff_s) as relay:
+        done, skipped, failed = run(
+            jobs, load(a.run_job), path, a.parallel, a.retry_failed
+        )
+        summary = {
+            "jobs": len(jobs),
+            "done": done,
+            "skipped": skipped,
+            "failed": failed,
+        }
+        relay_stats = json.loads(relay.summary()) if relay else None
+    print(json.dumps(summary | {"relay": relay_stats}))
     return 0
 
 

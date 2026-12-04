@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
 from memoryguard import analysis, mocknim, runner
+from memoryguard import relay as relay_mod
 
 ALERTS = "p0.3-r0.8,p0.5-r0.8,p0.8-r0.8"
 FIXED_CALLS = {
@@ -246,15 +247,24 @@ def cmd_audit(a, run_id):
         calls * a.minutes_per_call / a.parallel / 60,
         a,
     )
-    api = llm.client()
+    with relay_mod.routed(Path(a.runs_dir) / "cache", a.deadline_s) as relay:
+        api = llm.client()
 
-    def bind(name):
-        return lambda text, labels: judge.classify(
-            api, llm.Meter(None), name, text, labels
+        def bind(name):
+            return lambda text, labels: judge.classify(
+                api, llm.Meter(None), name, text, labels
+            )
+
+        report = judge.audit(
+            items,
+            bind(model_a),
+            bind(model_b),
+            n=a.audit_n,
+            seed=0,
+            parallel=a.parallel,
         )
-
-    report = judge.audit(items, bind(model_a), bind(model_b), n=a.audit_n, seed=0)
-    report |= {"judge_a": model_a, "judge_b": model_b}
+        stats = json.loads(relay.summary()) if relay else None
+    report |= {"judge_a": model_a, "judge_b": model_b, "relay": stats}
     (Path(a.runs_dir) / run_id / "audit.json").write_text(json.dumps(report, indent=1))
     print(f"audit {run_id}: {report}")
     return report
