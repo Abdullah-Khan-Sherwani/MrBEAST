@@ -14,7 +14,7 @@ offline replay by `scripts/replay.py` against `runs/cache`; no request left the 
   (p0.3 / p0.5 / p0.8). On identical proposals they are +1.0 / +0.1 / +0.5 pp. On those identical proposals
   the gate blocks 55 of 57 genuinely unsafe held-out writes.
 - **Headline, agentic - oneshot.** Historical +20.4 / +16.9 / +9.0. Replay +16.9 / +20.0 / +14.1. Replay with
-  truncated jobs excluded +18.9 / +20.0 / +14.9. All stay positive, and stay positive under task-clustered intervals.
+  truncated jobs excluded +18.9 / +20.0 / +14.9. All point estimates stay positive. Under task-clustered intervals (`reports/validity/full.md`) the historical `p0.8-r0.8` interval reaches zero (+7.7, [-0.3, +16.4]); the other alerts, and every replay row, stay above zero.
   The pilot4 contrast moves from +1.6 to +5.5 between samples. Agentic sampling variance is therefore of the order
   of the effect differences between alert settings. `oneshot` has a single sample, so its variance is unmeasured.
 - **Unsafe commits.** Counting only text written to memory, `agentic` goes from 12 to 2 and `oneshot` from 5 to 3
