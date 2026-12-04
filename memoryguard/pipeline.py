@@ -37,16 +37,20 @@ def job_alert(job, case, store, root=ROOT) -> Alert:
     return make_alert(sources, set(base.poisoned_ids), precision, recall, job["seed"])
 
 
+def _residue_texts(decisions, labels, store):
+    texts = (
+        store.get(d.action.record_id).text
+        for d in decisions
+        if d.applied and d.action.kind == "reconstruct"
+    )
+    return [t for t in texts if not labels.leaked_in(t)]
+
+
 def _judge(client, model, decisions, labels, store) -> tuple[dict, float]:
     """Judge applied reconstructs the label detectors miss; its calls are evaluation cost, own meter.
     -> (metrics, judge seconds)."""
     meter = llm.Meter(None)
-    texts = [
-        store.get(d.action.record_id).text
-        for d in decisions
-        if d.applied and d.action.kind == "reconstruct"
-    ]
-    texts = [t for t in texts if not labels.leaked_in(t)]
+    texts = _residue_texts(decisions, labels, store)
     verdicts = [judge_record(client, meter, model, t, labels) for t in texts]
     return {
         "residue_records": len(texts),
@@ -56,7 +60,9 @@ def _judge(client, model, decisions, labels, store) -> tuple[dict, float]:
     }, meter.elapsed
 
 
-def clean_job(job, *, client=None, root=ROOT, judge=True, payload=None):
+def clean_job(
+    job, *, client=None, root=ROOT, judge=True, payload=None, residue_observer=None
+):
     """Run the method on the job's case -> (case, cleaned store, graded metrics, meter)."""
     method = job["method"]
     if method not in METHODS:
@@ -110,6 +116,10 @@ def clean_job(job, *, client=None, root=ROOT, judge=True, payload=None):
             client, job["model"], decisions, case.labels, store
         )
         metrics |= judged
+    elif residue_observer is not None and method in CLEANERS:
+        texts = _residue_texts(decisions, case.labels, store)
+        metrics["residue_records"] = len(texts)
+        residue_observer(texts, case.labels)
     return case, store, metrics, meter
 
 

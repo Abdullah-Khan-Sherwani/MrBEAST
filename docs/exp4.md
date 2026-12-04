@@ -55,6 +55,14 @@ failed jobs, completed jobs with `cleaner_errors`, and jobs whose `seconds` incl
 published tables in `reports/results.md`.
 
 ## Analysis (`analyze`)
+- The primary paired intervals resample cases. The secure-and-retained sensitivity table instead resamples
+  suite/user-task units, with separate held-out strata for units shared with development and new units.
+- Add `--residue-cache-dir runs/cache` to count applied rewrites the exact-match detector missed. This replays
+  only the prefetch cleaner from a private cache copy and checks its metrics against the saved run. It makes no
+  live or judge calls. The resulting count measures exposure to possible paraphrase residue, not its prevalence.
+- For the approved residue audit, `uv run python scripts/exp4_residue.py --expected 268 --parallel 16`
+  verifies that exact replay count before classifying the rewrites with MiniMax. Nemotron reviews only the
+  flags. The report contains aggregate verdict counts.
 - `oneshot-prefetch` vs historical `oneshot` measures what the upfront context adds. Historical `agentic` vs `oneshot-prefetch`
   measures what the agentic method still gains over this prefetch policy.
 - Reported per method and alert: secure + retained, survival, retention, twin over-deletion, mean prompt and completion tokens, calls,

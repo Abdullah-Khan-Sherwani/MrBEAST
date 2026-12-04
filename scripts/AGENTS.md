@@ -13,6 +13,7 @@ adapter) and `docs/orchestration.md` (detached jobs); there is no `scripts/docs/
 | `mock_run.py`, `mock_ci.py`, `mock_stub.py` | Local mock workflows and CI stub. |
 | `phase_b.py` | Budgeted pilot, full run, audit, and report entry points. |
 | `exp4.py` | Experiment 4 (`oneshot-prefetch`): verify history, prepare, run, analyze. Docs: root `docs/exp4.md`. |
+| `exp4_residue.py` | Rebuild Experiment 4's judge-eligible rewrites offline, then classify them and report only aggregate residue counts. |
 | `validity.py` | Validity audit of a saved run vs its replay: completeness, models, trajectories, outcomes, unsafe actions, paired contrasts, task-clustered sensitivity. Writes `reports/validity/`. |
 | `confirm_leaks.py` | Offline replay of the confirmation run: per job, tool outputs the agent saw uncleaned and those carrying injected text. Writes `reports/validity/confirm.md`. |
 | `residue_audit.py` | Second-family check of the in-run judge on real reconstructed records: `select` (offline replay; text only in git-ignored `runs/residue-audit/`), `judge` (30 calls, or `--mock`). Writes `reports/validity/residue-audit.md` and a text-free spot-check sheet. |

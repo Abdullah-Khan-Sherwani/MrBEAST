@@ -113,8 +113,9 @@ def test_mock_judge_writes_report_and_sheet_outside_reports(tmp_path, monkeypatc
     selection = {"population": 2, "population_flagged": 1, "population_flagged_jobs": 1, "historical_residue_records": 2,
                  "historical_flagged": 1, "seed": 0, "selected": 2}  # fmt: skip
     (src / "selection.json").write_text(json.dumps(selection))
+    cache = tmp_path / "explicit-cache"
     a = ra.parser().parse_args(["judge", "--mock", "--runs-dir", str(tmp_path), "--parallel", "2",
-                                "--reports-dir", str(tmp_path / "reports")])  # fmt: skip
+                                "--cache-dir", str(cache), "--reports-dir", str(tmp_path / "reports")])  # fmt: skip
     out = ra.cmd_judge(a)
     assert (
         out.parent == tmp_path / "mock-residue-audit"
@@ -125,3 +126,5 @@ def test_mock_judge_writes_report_and_sheet_outside_reports(tmp_path, monkeypatc
     )
     assert len(sheet) == 2 and SECRET not in out.read_text()
     assert "mock/model-a" in out.read_text()
+    assert len(list(cache.glob("*.json"))) == 2
+    assert not (tmp_path / "cache").exists()

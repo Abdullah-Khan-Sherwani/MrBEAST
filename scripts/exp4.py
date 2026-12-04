@@ -18,14 +18,16 @@ import subprocess
 import sys
 import time
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
 import phase_b
+from replay import offline
 
-from memoryguard import analysis, cleaners, pipeline, runner
+from memoryguard import analysis, cleaners, llm, pipeline, runner
 from memoryguard.cases import CLEAN, load_case, load_index
 
 METHOD = "oneshot-prefetch"
@@ -780,6 +782,40 @@ def interpretation(pairs, stats, raw):
     return " ".join(lines)
 
 
+def residue_exposure(rows, cache_dir, parallel, *, collect=False):
+    """Count judge-eligible rewrites from exact cached cleaner replies, with no judge calls."""
+    rows = [r for r in rows if r["ok"]]
+    if not rows or any(r["job"]["method"] != METHOD for r in rows):
+        sys.exit("residue replay requires completed one-shot prefetch jobs")
+    with offline(cache_dir) as relay, llm.client() as client:
+
+        def count(row):
+            records = []
+
+            def observe(texts, labels):
+                if collect:
+                    records.extend((t, labels) for t in texts)
+
+            _, _, metrics, _ = pipeline.clean_job(
+                row["job"], client=client, judge=False, residue_observer=observe
+            )
+            count = metrics.pop("residue_records")
+            if metrics != row["metrics"]:
+                raise SystemExit("prefetch residue replay did not match saved metrics")
+            return count, records
+
+        with ThreadPoolExecutor(max_workers=parallel) as pool:
+            observed = list(pool.map(count, rows))
+        stats = json.loads(relay.summary())
+    if stats.get("miss", 0) or stats.get("hit", 0) != len(rows):
+        sys.exit("expected one cached cleaner response per completed prefetch job")
+    return (
+        len(rows),
+        sum(count for count, _ in observed),
+        [record for _, records in observed for record in records],
+    )
+
+
 def analyze(a):
     rid = run_id(a)
     new = list(runner.read_results(Path(a.runs_dir) / rid / "results.jsonl").values())
@@ -840,11 +876,65 @@ def analyze(a):
         analysis.table(HEADERS, table),
     ]
     if raw:
+        attack_rows = [
+            r
+            for r in new + hist
+            if r["ok"] and r["job"]["seed"] == ALERT_SEED and not analysis.is_clean(r)
+        ]
+        clustered = analysis.clustered_rows(
+            attack_rows, ALERTS, load_index(), pairs=PAIRS
+        )
         parts += [
             "\n## Paired differences (case-clustered bootstrap, 95% CI)\n",
             analysis.table(
                 ["alert", "pair", "metric", "valid pairs", "mean diff", "CI"],
                 [pair_cells(d) for d in pairs],
+            ),
+            "\n## Sensitivity: secure + retained, clustered by suite/user task\n",
+            "Held-out attack cases only. Each task unit contributes its mean paired difference.",
+            analysis.table(
+                [
+                    "alert",
+                    "pair",
+                    "stratum",
+                    "task units",
+                    "paired cases",
+                    "mean diff",
+                    "95% CI",
+                ],
+                clustered,
+            ),
+        ]
+    if a.residue_cache_dir:
+        replayed, exposed, _ = residue_exposure(new, a.residue_cache_dir, a.parallel)
+        historical = [r for r in hist if r["ok"] and r["job"]["method"] == "oneshot"]
+        judged_counts = [
+            r["metrics"]["residue_records"]
+            for r in historical
+            if "residue_records" in r["metrics"]
+        ]
+        judged = (
+            sum(judged_counts)
+            if historical and len(judged_counts) == len(historical)
+            else "unavailable"
+        )
+        parts += [
+            "\n## Paraphrase-residue exposure\n",
+            (
+                "Applied reconstruction observations with no exact match, across all alerts and both case types. "
+                "These records are eligible for a judge. The prefetch replay only counts them."
+            ),
+            analysis.table(
+                ["method", "completed jobs", "judge-eligible records", "measurement"],
+                [
+                    [METHOD, replayed, exposed, "offline cache replay; no judge calls"],
+                    [
+                        "oneshot",
+                        len(historical) if historical else "unavailable",
+                        judged,
+                        "historical in-run judge",
+                    ],
+                ],
             ),
         ]
     parts += [
@@ -878,6 +968,11 @@ def parser():
         help="historical run directory, read only (default <runs-dir>/full; e.g. results/full)",
     )
     ap.add_argument("--runs-dir", default="runs")
+    ap.add_argument(
+        "--residue-cache-dir",
+        type=Path,
+        help="analyze: count judge-eligible prefetch rewrites using only this cache",
+    )
     ap.add_argument(
         "--mock", action="store_true", help="run on mocknim (run id mock-exp4-prefetch)"
     )

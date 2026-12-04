@@ -152,6 +152,17 @@ def test_gate3_fails_when_one_seed_clears_and_needs_three_seeds():
     assert analysis.gate3([row("a", "none")]) is None
 
 
+def test_gate3_excludes_unmatched_repeats_from_case_means():
+    rows = [r for r in seeded([0.0, 0.0, 0.0]) if r["job"]["case_id"] == "c0"]
+    for seed in (0, 1):
+        extra = row("c0", "agentic", seed, legit_retained=0.9)
+        extra["job"]["repeat"] = 1
+        rows.append(extra)
+    gate = analysis.gate3(rows)
+    assert gate["verdict"].startswith("FAIL")
+    assert gate["per_seed"] == {0: 0.0, 1: 0.0, 2: 0.0}
+
+
 def test_extra_methods_follow_the_base_ones_and_pair_with_agentic():
     rows = [row("a", m) for m in ("agentic-noprov", "agentic", "none", "ai-only")]
     assert analysis.methods_in(rows) == ["none", "agentic", "agentic-noprov", "ai-only"]

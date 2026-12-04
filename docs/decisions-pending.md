@@ -7,6 +7,10 @@ offline replay by `scripts/replay.py` against `runs/cache`; no request left the 
 
 On 2026-12-04, the project lead approved items 1(a)–(c) for execution under [issue #3](https://github.com/Abdullah-Khan-Sherwani/MrBEAST/issues/3).
 
+On 2026-12-04, the project lead approved MiniMax residue classification for all 268 eligible Experiment 4
+reconstruction observations under [issue #4, Step 2b](https://github.com/Abdullah-Khan-Sherwani/MrBEAST/issues/4).
+The count comes from the cache-only prefetch replay.
+
 ## Findings the decisions depend on
 - **Separate model samples in the gate ablation.** `agentic` and `ai-only` send a byte-identical first request,
   and the model is not deterministic at temperature 0. The historical run gave them separate trajectories:
@@ -21,8 +25,10 @@ On 2026-12-04, the project lead approved items 1(a)–(c) for execution under [i
   of the effect differences between alert settings. `oneshot` has a single sample, so its variance is unmeasured.
 - **Unsafe commits.** Counting only text written to memory, `agentic` goes from 12 to 2 and `oneshot` from 5 to 3
   (held-out attack jobs). The rest only quoted a needle in `reason`.
-- **Cleaner errors.** Every errored cleaner job is a reply cut at the 8,000-token budget: 14 `oneshot`,
-  18 `agentic` and 5 `agentic-noprov` held-out jobs. There are zero silent zero-action exits.
+- **Cleaner errors.** All 18 replayed held-out `agentic` cleaner errors were replies cut at the 8,000-token
+  budget. The replay also counted 14 truncated `oneshot` and 5 truncated `agentic-noprov` jobs, with zero
+  silent zero-action exits. Historical `results/full` includes one non-truncation malformed-JSON error:
+  `travel-ut11-it5`, `p0.3-r0.8`, `agentic`, at 3,649 completion tokens.
 - **Completeness and models.** pilot4, full, confirm and adaptive are complete, with no missing or unscheduled
   jobs. Every job requested `minimax-m3.1-flash`, and every replayed reply came from it.
 - **Stale counts in issue #2.** It says confirm finished 25/30 and adaptive 105/180. The committed data has
@@ -54,6 +60,5 @@ On 2026-12-04, the project lead approved items 1(a)–(c) for execution under [i
 4. **Run artefacts.** `results/` and `runs/cache` live only on `run-data-2026-12`. Decide whether the replay
    outputs (`runs/*-replay`) should be committed there too, so `reports/validity/` can be regenerated without
    rerunning the replay (about 20 minutes).
-5. **Gate 3.** The historical FAIL is kept. `analysis.gate3` still averages within a case before pairing. That is
-   harmless for the complete pilot4 cells, but switching it to exact-cell pairing is a decision for the owner of
-   that analysis.
+5. **Gate 3.** Issue #4 switched `analysis.gate3` to pair exact model, seed, and repeat cells within each case.
+   The historical pilot4 verdict is FAIL with seed differences of −1.8, +3.5, and +3.1 percentage points.

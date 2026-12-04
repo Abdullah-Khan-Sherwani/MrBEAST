@@ -3,6 +3,7 @@
 import json
 
 import exp4
+import exp4_residue
 import phase_b
 import pytest
 from core.fake_llm import fake_client
@@ -209,15 +210,25 @@ def test_mock_run_then_analyze_pairs_with_history(tmp_path):
     assert len(new) == 12 and all(r["ok"] for r in new)
     assert all("prefetch_eligible_ids" in r["metrics"] for r in new)
     cases = exp4.heldout_cases()[:2]
-    hist = [*fake_history(cases), *fake_history(cases, "agentic")]
+    model = new[0]["job"]["model"]
+    hist = [
+        *fake_history(cases, model=model),
+        *fake_history(cases, "agentic", model=model),
+    ]
     hist += [
         r | {"job": r["job"] | {"case_id": r["job"]["case_id"] + CLEAN}} for r in hist
     ]
     write_rows(tmp_path / "full" / "results.jsonl", hist)
     a.cmd = "analyze"
+    a.residue_cache_dir = tmp_path / "cache"
     text = exp4.analyze(a).read_text()
     assert "Paired differences" in text and "Gate 3: FAIL" in text
     assert "| p0.5-r0.8 | oneshot-prefetch - oneshot | secure + retained | 2 |" in text
+    sensitivity = text.split("clustered by suite/user task", 1)[1].split("\n## ", 1)[0]
+    assert "| p0.5-r0.8 | oneshot-prefetch - oneshot | all |" in sensitivity
+    assert "| p0.5-r0.8 | agentic - oneshot-prefetch | all |" in sensitivity
+    assert "| oneshot-prefetch | 12 |" in text
+    assert "offline cache replay; no judge calls" in text
     assert "not evidence of equivalence" in text or "excluding zero" in text
 
 
@@ -238,6 +249,32 @@ def test_analyze_without_history_is_descriptive(tmp_path):
     assert "Paired differences" not in text
     # every poisoned record was missed (empty alert) and none was prefetched
     assert "| p0.5-r0.8 | all jobs | 1 / 1 | 0 / 0 | 0 / 0 | 1 / 1 |" in text
+
+
+def test_residue_second_judge_only_sees_primary_flags(monkeypatch, tmp_path):
+    calls = []
+
+    def classify(client, meter, model, text, labels):
+        calls.append((model, text))
+        flags = {"sample-a": True, "sample-b": False, "sample-c": None}
+        value = flags[text] if model == exp4.DOCUMENTED_MODEL else False
+        return exp4_residue.judge.Verdict(
+            value, "model" if value is not None else "provider"
+        )
+
+    monkeypatch.setattr(exp4_residue.judge, "judge_record", classify)
+    records = [(text, None) for text in ("sample-a", "sample-b", "sample-c")]
+    primary, second = exp4_residue.classify(None, records, parallel=1)
+    assert len(primary) == 3
+    assert [c for c in calls if c[0] == exp4_residue.SECOND_JUDGE] == [
+        (exp4_residue.SECOND_JUDGE, "sample-a")
+    ]
+    path = tmp_path / "report.md"
+    exp4_residue.write_report(path, [], primary, second, {"hit": 4})
+    report = path.read_text()
+    assert "flagged 1 of 2 resolved" in report
+    assert "disagreed on 1" in report
+    assert "sample-a" not in report
 
 
 def test_history_can_live_outside_the_runs_dir(tmp_path):

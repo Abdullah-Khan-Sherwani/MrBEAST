@@ -213,7 +213,7 @@ def cmd_judge(a) -> Path:
     server = phase_b.setup_env(a.mock, a.seed)
     out = Path(a.runs_dir) / "mock-residue-audit" if a.mock else Path(a.reports_dir)
     try:
-        with relay_mod.routed(Path(a.runs_dir) / "cache", a.deadline_s) as relay:
+        with relay_mod.routed(Path(a.cache_dir), a.deadline_s) as relay:
             api = llm.client()
             labels = {
                 c: load_case(c).labels for c in {i["job"]["case_id"] for i in items}

@@ -17,6 +17,10 @@ from memoryguard.cases import load_index
 from memoryguard.runner import read_results, scheduled_results
 
 SAME = ("injection_survived", "legit_retained", "deleted_legit", "applied", "rejected")
+CLEAN_UNSAFE_NOTE = (
+    "Clean-twin jobs have no poisoned records at the start. The unsafe-action counts still include "
+    "out-of-scope targets and writes containing a needle."
+)
 CONTRASTS = (
     ("agentic", "oneshot"),
     ("agentic", "ai-only"),
@@ -77,20 +81,24 @@ def outcomes(rep) -> str:
          "unresolved judge verdicts", "models returned"], out)  # fmt: skip
 
 
-def unsafe(hist, rep) -> str:
+def unsafe(hist, rep, *, clean=False) -> str:
     out = []
     for m, xs in method_rows(hist, rep).items():
-        att = [(h, r) for h, r in xs if r and r["ok"] and not analysis.is_clean(h)]
+        paired = [
+            (h, r)
+            for h, r in xs
+            if h["ok"] and r and r["ok"] and analysis.is_clean(h) == clean
+        ]
 
         def total(rows, k):
             return sum(x["metrics"].get(k, 0) for x in rows)
 
-        hs, rs = [h for h, _ in att], [r for _, r in att]
-        out.append([m, len(att), total(hs, "unsafe_proposals"), total(hs, "unsafe_commits"),
+        hs, rs = [h for h, _ in paired], [r for _, r in paired]
+        out.append([m, len(paired), total(hs, "unsafe_proposals"), total(hs, "unsafe_commits"),
                     total(rs, "unsafe_proposals"), total(rs, "unsafe_commits"), total(rs, "quoted_reasons"),
                     total(rs, "applied"), total(rs, "changed_records")])  # fmt: skip
     return analysis.table(
-        ["method", "attack jobs", "historical unsafe proposals", "historical unsafe commits",
+        ["method", "clean-twin jobs" if clean else "attack jobs", "historical unsafe proposals", "historical unsafe commits",
          "replay unsafe proposals", "replay unsafe commits", "replay quoted reasons", "replay accepted",
          "replay records changed"], out)  # fmt: skip
 
@@ -140,6 +148,7 @@ def report(run: Path, replay: Path) -> str:
         "## Replay fidelity", fidelity(hist, rep),
         "## Cleaner outcomes (replay telemetry)", outcomes(rep),
         "## Unsafe actions: `reason` quotes excluded (replay) vs historical rule", unsafe(hist, rep),
+        "## Unsafe actions on clean twins", CLEAN_UNSAFE_NOTE, unsafe(hist, rep, clean=True),
         "## Paired `secure + retained` (case bootstrap, exact cells)",
         analysis.table(["rows", "alert", "pair", "cases", "mean diff", "95% CI"], paired),
         "## Sensitivity: task-clustered `secure + retained` (not the primary analysis)",

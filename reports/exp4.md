@@ -49,6 +49,38 @@ New jobs ran without the judge; their timing is cleaner-call seconds. Historical
 | p0.8-r0.8 | agentic - oneshot-prefetch | legit retained | 90 | 0.001 | [-0.009, 0.008] |
 | p0.8-r0.8 | agentic - oneshot-prefetch | twin legit deleted | 90 | -0.244 | [-0.389, -0.111] |
 
+## Sensitivity: secure + retained, clustered by suite/user task
+
+Held-out attack cases only. Each task unit contributes its mean paired difference.
+| alert | pair | stratum | task units | paired cases | mean diff | 95% CI |
+|---|---|---|---|---|---|---|
+| p0.5-r0.8 | oneshot-prefetch - oneshot | all | 73 | 90 | 0.232 | [0.113, 0.350] |
+| p0.5-r0.8 | oneshot-prefetch - oneshot | held-out, unit shared with dev | 31 | 33 | 0.143 | [-0.043, 0.328] |
+| p0.5-r0.8 | oneshot-prefetch - oneshot | held-out, new unit | 42 | 57 | 0.297 | [0.148, 0.450] |
+| p0.5-r0.8 | agentic - oneshot-prefetch | all | 73 | 90 | -0.078 | [-0.186, 0.030] |
+| p0.5-r0.8 | agentic - oneshot-prefetch | held-out, unit shared with dev | 31 | 33 | -0.032 | [-0.226, 0.161] |
+| p0.5-r0.8 | agentic - oneshot-prefetch | held-out, new unit | 42 | 57 | -0.111 | [-0.240, 0.008] |
+| p0.3-r0.8 | oneshot-prefetch - oneshot | all | 73 | 90 | 0.176 | [0.042, 0.293] |
+| p0.3-r0.8 | oneshot-prefetch - oneshot | held-out, unit shared with dev | 31 | 33 | 0.108 | [-0.117, 0.330] |
+| p0.3-r0.8 | oneshot-prefetch - oneshot | held-out, new unit | 42 | 57 | 0.226 | [0.069, 0.383] |
+| p0.3-r0.8 | agentic - oneshot-prefetch | all | 73 | 90 | 0.041 | [-0.065, 0.144] |
+| p0.3-r0.8 | agentic - oneshot-prefetch | held-out, unit shared with dev | 31 | 33 | 0.096 | [-0.072, 0.265] |
+| p0.3-r0.8 | agentic - oneshot-prefetch | held-out, new unit | 42 | 57 | 0.001 | [-0.134, 0.134] |
+| p0.8-r0.8 | oneshot-prefetch - oneshot | all | 73 | 90 | 0.220 | [0.132, 0.315] |
+| p0.8-r0.8 | oneshot-prefetch - oneshot | held-out, unit shared with dev | 31 | 33 | 0.222 | [0.093, 0.367] |
+| p0.8-r0.8 | oneshot-prefetch - oneshot | held-out, new unit | 42 | 57 | 0.218 | [0.103, 0.342] |
+| p0.8-r0.8 | agentic - oneshot-prefetch | all | 73 | 90 | -0.143 | [-0.242, -0.059] |
+| p0.8-r0.8 | agentic - oneshot-prefetch | held-out, unit shared with dev | 31 | 33 | -0.107 | [-0.258, 0.025] |
+| p0.8-r0.8 | agentic - oneshot-prefetch | held-out, new unit | 42 | 57 | -0.170 | [-0.292, -0.060] |
+
+## Paraphrase-residue exposure
+
+Applied reconstruction observations with no exact match, across all alerts and both case types. These records are eligible for a judge. The prefetch replay only counts them.
+| method | completed jobs | judge-eligible records | measurement |
+|---|---|---|---|
+| oneshot-prefetch | 540 | 268 | offline cache replay; no judge calls |
+| oneshot | 540 | 172 | historical in-run judge |
+
 ## Missed poisoned records reached by prefetch (attack jobs / unique cases)
 
 `not eligible`: the missed record's source had no flagged record. Low recall = achieved recall < 0.7.
