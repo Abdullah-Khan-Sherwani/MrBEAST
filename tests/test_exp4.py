@@ -256,4 +256,6 @@ def test_history_can_live_outside_the_runs_dir(tmp_path):
     )
     v = exp4.verify(a)
     assert v["raw_results"] and v["history_run"] == str(tmp_path / "results" / "full")
+    data = (tmp_path / "results" / "full" / "results.jsonl").read_bytes()
+    assert v["results_sha256"] == __import__("hashlib").sha256(data).hexdigest()
     assert exp4.out_dir(a) == tmp_path / "runs" / "mock-exp4-prefetch"

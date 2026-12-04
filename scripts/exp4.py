@@ -225,9 +225,8 @@ def verify(a):
     out |= {
         "raw_results": True,
         "comparison": "paired by case and alert, case-clustered bootstrap",
-        "results_mtime": time.strftime(
-            "%Y-%m-%d %H:%M:%S", time.localtime(results.stat().st_mtime)
-        ),
+        # identity of the verified file; an mtime changes with every copy
+        "results_sha256": hashlib.sha256(results.read_bytes()).hexdigest(),
         "manifest": (hist / "jobs.json").exists(),
         "launch_log": launch_log(hist),
         "models": models,
