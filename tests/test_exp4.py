@@ -259,3 +259,23 @@ def test_history_can_live_outside_the_runs_dir(tmp_path):
     data = (tmp_path / "results" / "full" / "results.jsonl").read_bytes()
     assert v["results_sha256"] == __import__("hashlib").sha256(data).hexdigest()
     assert exp4.out_dir(a) == tmp_path / "runs" / "mock-exp4-prefetch"
+
+
+def test_sanity_runs_the_largest_prompt_job_apart_from_the_main_queue(tmp_path):
+    args = ["--mock", "--cases", "3", "--runs-dir", str(tmp_path), "--parallel", "2"]
+    exp4.run(exp4.parser().parse_args(["sanity", *args]))
+    rows = list(
+        exp4.runner.read_results(
+            tmp_path / "mock-exp4-prefetch-sanity" / "results.jsonl"
+        ).values()
+    )
+    expected = exp4.largest_prompt_job(exp4.manifest(phase_b.MOCK_MODELS[0], 3))
+    assert [r["job"] for r in rows] == [expected] and rows[0]["ok"]
+    assert not (tmp_path / "mock-exp4-prefetch").exists()
+    exp4.run(
+        exp4.parser().parse_args(["run", *args])
+    )  # the 540-style queue still starts
+    assert (
+        len(exp4.runner.read_results(tmp_path / "mock-exp4-prefetch" / "results.jsonl"))
+        == 18
+    )

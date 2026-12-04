@@ -67,7 +67,10 @@ def heldout_cases(n=0):
 
 
 def run_id(a):
-    return ("mock-" if a.mock else "") + RUN_ID
+    """`sanity` gets its own run, so its one-job manifest never freezes the 540-job queue."""
+    return (
+        ("mock-" if a.mock else "") + RUN_ID + ("-sanity" if a.cmd == "sanity" else "")
+    )
 
 
 def history_dir(a):
@@ -402,6 +405,17 @@ def preflight(jobs):
     }
 
 
+def largest_prompt_job(jobs):
+    """The job with the largest estimated prefetch input (ids and sources only, no model)."""
+
+    def est(j):
+        case = load_case(j["case_id"])
+        alert = pipeline.job_alert(j, case, case.store)
+        return cleaners._prefetch(case.store, alert.ids)[1]["prefetch_est_input_tokens"]
+
+    return max(jobs, key=est)
+
+
 def config(a, model, jobs):
     return {
         "run_id": run_id(a),
@@ -436,10 +450,11 @@ def prepare(a, model=None):
     pre = preflight(jobs)
     sample = sample_prompt(jobs, Path(a.runs_dir) / run_id(a))
     failed = [k for k, ok in sample["checks"].items() if not ok]
-    out = out_dir(a)
-    write_json(out / "manifest.json", jobs)
-    write_json(out / "config.json", config(a, model, jobs))
-    write_json(out / "preflight.json", pre | {"sample_prompt": sample})
+    if a.cmd != "sanity":  # the committed records describe the 540-job run only
+        out = out_dir(a)
+        write_json(out / "manifest.json", jobs)
+        write_json(out / "config.json", config(a, model, jobs))
+        write_json(out / "preflight.json", pre | {"sample_prompt": sample})
     print(
         f"prepare: {len(jobs)} jobs ({sum(j['alert'] == PRIMARY for j in jobs)} primary), "
         f"{pre['included_total']}/{pre['eligible_total']} related records fit, "
@@ -472,6 +487,8 @@ def run(a):
                     f"refusing: --model {a.model!r} is not the verified model {model!r}"
                 )
         jobs = prepare(a, model)
+        if a.cmd == "sanity":
+            jobs = [largest_prompt_job(jobs)]
         calls = len(jobs)  # one cleaner call per job, no judge
         hours = calls * a.minutes_per_call / max(a.parallel, 1) / 60
         phase_b.check_budget(
@@ -854,7 +871,7 @@ def analyze(a):
 
 def parser():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("cmd", choices=("verify", "prepare", "run", "analyze"))
+    ap.add_argument("cmd", choices=("verify", "prepare", "sanity", "run", "analyze"))
     ap.add_argument("--model", help="the verified historical cleaner model id")
     ap.add_argument(
         "--history-dir",
@@ -886,7 +903,13 @@ def parser():
 
 def main(argv=None):
     a = parser().parse_args(argv)
-    {"verify": verify, "prepare": prepare, "run": run, "analyze": analyze}[a.cmd](a)
+    {
+        "verify": verify,
+        "prepare": prepare,
+        "sanity": run,
+        "run": run,
+        "analyze": analyze,
+    }[a.cmd](a)
     return 0
 
 
