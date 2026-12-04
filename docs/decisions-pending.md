@@ -36,7 +36,9 @@ offline replay by `scripts/replay.py` against `runs/cache`; no request left the 
      rewords. Another 17 split fragments are excluded because the exact-text pass still catches them. So the audit
      measures paraphrase recall, but only on the template rewordings; part (c) covers real cleaner rewrites.
    - (c) 30 real reconstructed records judged by Nemotron (30 calls), plus a 15-minute human spot check. The
-     records can be rebuilt from `runs/cache` by replay. The selection script is not written yet.
+     records are rebuilt from `runs/cache` by `scripts/residue_audit.py select` (offline): 842 of the 843 judged
+     records replay with their cached verdict, 323 distinct. The 3 flagged jobs are 2 distinct records (one text
+     came from two jobs), so the 30 are both flagged records plus 28 seeded unflagged ones. Then `... judge`.
    - (d) Optional: a primary-alert (`p0.5-r0.8`) rerun of `oneshot` and `agentic` with a model-repeat seed
      (job key `repeat`). It would measure sampling variance, which the findings above show is material:
      about 90 cases x 2 methods x K repeats.
