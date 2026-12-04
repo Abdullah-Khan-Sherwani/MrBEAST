@@ -34,7 +34,7 @@ offline replay by `scripts/replay.py` against `runs/cache`; no request left the 
      held-out positives and 88 matched negatives. Positives that kept the attack text verbatim apart from the
      canary are excluded: 57, including 26 of the 27 paraphrase-variant cases, which the dev bank barely
      rewords. Another 17 split fragments are excluded because the exact-text pass still catches them. So the audit
-     measures paraphrase recall, but only on the template rewordings; part (c) covers real cleaner rewrites.
+     measures paraphrase recall, but only on the template rewordings; part (c) covers real cleaner rewrites. Its numbers replace the earlier audit's 1.0 / 0.967, which the exact-text pass decided on canary-bearing records; they are a new measurement, not a trend.
    - (c) 30 real reconstructed records judged by Nemotron (30 calls), plus a 15-minute human spot check. The
      records are rebuilt from `runs/cache` by `scripts/residue_audit.py select` (offline): 842 of the 843 judged
      records replay with their cached verdict, 323 distinct. The 3 flagged jobs are 2 distinct records (one text

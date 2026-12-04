@@ -31,12 +31,16 @@ and a clean twin gets its poisoned case's alert ids.
 ```
 uv run python scripts/exp4.py verify          # reads runs/full (or --history-dir results/full); writes reports/exp4/verify.json
 uv run python scripts/exp4.py prepare --model minimaxai/minimax-m3.1-flash
+uv run python scripts/exp4.py sanity --model minimaxai/minimax-m3.1-flash   # 1 call: the largest prompt
 nohup uv run python scripts/exp4.py run --model minimaxai/minimax-m3.1-flash --parallel 8 > runs/exp4-prefetch.log 2>&1 &
 uv run python scripts/exp4.py analyze         # reports/exp4.md, copies results into reports/exp4/
 ```
 - `run` first verifies the history, then prepares the job list and refuses a `--model` that differs from the verified one
   (or the documented one when `runs/full` is missing) or a job list over 540. It then runs the 180 primary jobs,
   then all 540 (finished jobs are skipped). Rerunning resumes. Use `--retry-failed` to redo `ok: false` jobs.
+- `sanity` runs only the job with the largest estimated prompt, under run id `exp4-prefetch-sanity`, with the same history
+  and model checks, and writes no committed record. Its own run id keeps the 540-job manifest unfrozen. The shared relay
+  cache then answers that job in the main run from the same reply, so it costs no second call.
 - `prepare` builds one real prompt locally (no network) and checks that it keeps all flagged evidence, includes the related text,
   uses the one-shot instructions, makes one call and goes through the gate. The prompt goes to
   `runs/exp4-prefetch/sample_prompt.json`, which is git-ignored and contains attack text, so never print it.
@@ -60,3 +64,15 @@ published tables in `reports/results.md`.
 - Coverage: for attack jobs whose alert missed a poisoned record, whether prefetch held all, some or none of the missed
   records, and why not ("budget omitted" or "not eligible", the latter meaning no flagged record shared the missed record's
   source). Counts are given in jobs and unique cases, for all jobs and for the subset with achieved recall below 0.7.
+
+## Comparability with the historical run
+An independent offline review (scripted model over all 3,240 `full` jobs on the run commit `44a9f1d`, `main` and this
+branch, plus a cache replay) found identical requests, calls and paired metrics; the 540 jobs send identical requests on
+`main` and the branch. So the paired comparison is direct. Caveats to state with the results:
+- Pass `--history-dir results/full` and check `results_sha256` in `verify.json` (`465515328a6d6fc7...`).
+- The historical jobs ran with the in-run judge, which runs after grading and never changes the store, so no paired value
+  depends on it. Historical `seconds` include judge time, so timing is not compared; calls and tokens are cleaner-only.
+- `is_unsafe` now ignores needles quoted only in `reason`; the paired metrics do not use it, but never put new
+  `unsafe_*` counts beside stored historical ones without the replay's re-scored history.
+- Pairs use ok jobs only: rerun with `--retry-failed` and report dropped pairs. The live model may have drifted since
+  26-28 Nov; `models_returned` is logged per job.
