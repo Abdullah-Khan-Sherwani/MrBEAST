@@ -32,9 +32,15 @@ def test_report_sections_trajectories_and_truncation_exclusion(tmp_path):
         "Cleaner outcomes",
         "Unsafe actions",
         "Paired",
+        "Sensitivity: task-clustered",
     ):
         assert f"## {heading}" in text
     assert "| agentic | 6 | 6 | 5 | 1 |" in text  # one job took a different trajectory
+    # unknown case ids are their own task units here, so units == cases
+    clustered = (
+        "| historical (primary) | p0.5-r0.8 | agentic - oneshot | all | 6 | 6 | 0.500 |"
+    )
+    assert clustered in text
     assert (
         "| historical (primary) | p0.5-r0.8 | agentic - oneshot | 6 | 0.500 |" in text
     )

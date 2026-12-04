@@ -13,6 +13,7 @@ from collections import Counter
 from pathlib import Path
 
 from memoryguard import analysis
+from memoryguard.cases import load_index
 from memoryguard.runner import read_results, scheduled_results
 
 SAME = ("injection_survived", "legit_retained", "deleted_legit", "applied", "rejected")
@@ -106,6 +107,18 @@ def contrasts(label, rows) -> list[list]:
     ]
 
 
+def clustered(label, rows) -> list[list]:
+    """`analysis.clustered_rows` (units = suite/user-task) for the headline pairs: a sensitivity only."""
+    attack = [r for r in rows if r["ok"] and not analysis.is_clean(r)]
+    alerts = sorted({r["job"]["alert"] for r in attack})
+    wanted = {f"{a} - {b}" for a, b in CONTRASTS}
+    return [
+        [label, *row]
+        for row in analysis.clustered_rows(attack, alerts, load_index())
+        if row[1] in wanted
+    ]
+
+
 def report(run: Path, replay: Path) -> str:
     hist, rep = (
         read_results(run / "results.jsonl"),
@@ -129,6 +142,12 @@ def report(run: Path, replay: Path) -> str:
         "## Unsafe actions: `reason` quotes excluded (replay) vs historical rule", unsafe(hist, rep),
         "## Paired `secure + retained` (case bootstrap, exact cells)",
         analysis.table(["rows", "alert", "pair", "cases", "mean diff", "95% CI"], paired),
+        "## Sensitivity: task-clustered `secure + retained` (not the primary analysis)",
+        ("Bootstrap over suite/user-task units instead of cases, since cases that share a user task are not "
+         "independent. Held-out cases are also split by whether their unit occurs in dev."),
+        analysis.table(["rows", "alert", "pair", "stratum", "units", "cases", "mean diff", "95% CI"],
+                       clustered("historical (primary)", hist.values())
+                       + clustered("replay", rep.values())),
     ]) + "\n"  # fmt: skip
 
 
