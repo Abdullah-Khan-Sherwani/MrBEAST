@@ -817,9 +817,12 @@ def residue_exposure(rows, cache_dir, parallel, *, collect=False):
 
 
 def _truncated_or_errored(row):
-    """True when a cleaner job was truncated or recorded a cleaner error (symmetric across runs)."""
-    m = row["metrics"]
-    return m.get("cleaner_outcome") == "truncated" or m.get("cleaner_errors", 0) > 0
+    """True when a cleaner job recorded a cleaner error, which includes every unparseable truncated reply.
+
+    The rule is symmetric because both runs record `cleaner_errors`. A truncated reply whose JSON still
+    parsed is not excluded: historical rows predate `cleaner_truncated`, so excluding it on the new side
+    only would compare unequal subsets."""
+    return row["metrics"].get("cleaner_errors", 0) > 0
 
 
 def analyze(a):
@@ -906,10 +909,12 @@ def analyze(a):
                 ["alert", "pair", "metric", "valid pairs", "mean diff", "CI"],
                 [pair_cells(d) for d in pairs],
             ),
-            "\n## Sensitivity: paired secure + retained, truncated / errored cleaner jobs excluded\n",
+            "\n## Sensitivity: paired secure + retained, jobs with a cleaner error excluded\n",
             (
-                "Excludes any job with `cleaner_outcome == 'truncated'` or `cleaner_errors > 0` "
-                "(identical rule for `oneshot-prefetch` and historical `full` rows)."
+                "Excludes any job with `cleaner_errors > 0`, which covers every unparseable reply cut at the "
+                "token limit; the rule is identical for `oneshot-prefetch` and historical `full` rows. A cut "
+                "reply whose JSON still parsed stays in: historical rows predate `cleaner_truncated`, so it "
+                "cannot be excluded on both sides."
             ),
             analysis.table(
                 ["alert", "pair", "metric", "valid pairs", "mean diff", "CI"],

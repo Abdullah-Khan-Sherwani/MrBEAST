@@ -35,7 +35,9 @@ def test_report_sections_trajectories_and_truncation_exclusion(tmp_path):
         "Sensitivity: task-clustered",
     ):
         assert f"## {heading}" in text
-    assert "| agentic | 6 | 6 | 5 | 1 |" in text  # one job took a different trajectory
+    assert (
+        "| agentic | 6 | 6 | 5 | 1 | 0 | 0 |" in text
+    )  # one job took a different trajectory
     # unknown case ids are their own task units here, so units == cases
     clustered = (
         "| historical (primary) | p0.5-r0.8 | agentic - oneshot | all | 6 | 6 | 0.500 |"
@@ -90,3 +92,31 @@ def test_report_includes_adaptive_table_when_adaptive_rows_present(tmp_path):
     assert "## Adaptive attack: historical vs replay" in text
     assert "| agentic | 4 | 3 | 1.00 | 0.00 | 0.00 | 0.00 | 4 | 0 | 1 |" in text
     assert "| ai-only | 4 | 3 | 1.00 | 1.00 | 0.00 | 0.00 | 8 | 8 | 0 |" in text
+
+
+def test_parsed_truncation_failed_history_and_unscheduled_rows(tmp_path):
+    hist, rep = [], []
+    for i in range(6):
+        for method, secure in (("agentic", 1.0), ("oneshot", 0.5)):
+            hist.append(
+                row(f"c{i}", method, legit_retained=secure, applied=1, rejected=0)
+            )
+            # c1 agentic: a reply was cut at the limit but its JSON parsed
+            cut = int(method == "agentic" and i == 1)
+            rep.append(row(f"c{i}", method, legit_retained=secure,
+                           **(TELEMETRY | {"cleaner_truncated": cut}), cleaner_outcome="actions"))  # fmt: skip
+    hist[0] = row("c0", "agentic", ok=False, error="ProviderError: 504")
+    write(tmp_path / "h", hist)
+    write(tmp_path / "r", rep)
+    extra = row("c9", "agentic", legit_retained=0.0, applied=1, rejected=0)
+    with (tmp_path / "h" / "results.jsonl").open("a") as f:
+        f.write(json.dumps(extra) + "\n")  # not in the frozen manifest
+    text = validity.report(tmp_path / "h", tmp_path / "r")
+    assert "| agentic | 6 | 5 | 5 | 0 | 1 | 0 |" in text
+    assert (
+        "| historical (primary) | p0.5-r0.8 | agentic - oneshot | 5 | 0.500 |" in text
+    )
+    assert (
+        "| replay, truncated jobs excluded | p0.5-r0.8 | agentic - oneshot | 5 | 0.500 |"
+        in text
+    )

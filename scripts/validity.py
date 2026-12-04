@@ -4,7 +4,8 @@
 
 Sections: completeness and models, replay fidelity, cleaner outcomes, unsafe actions under the written-text
 rule, and the paired `secure + retained` contrasts on the historical rows, the replay, and the replay without
-truncated cleaner jobs. The historical intervals stay the primary result; everything else is labelled.
+cleaner jobs with any reply cut at the token limit. Every statistic uses only the jobs in each run's frozen
+manifest. The historical intervals stay the primary result; everything else is labelled.
 """
 
 import argparse
@@ -50,14 +51,25 @@ def method_rows(hist, rep):
 
 
 def fidelity(hist, rep) -> str:
+    """Outcomes are compared only where both rows succeeded; status changes are counted apart."""
     out = []
     for m, xs in method_rows(hist, rep).items():
-        ok = [(h, r) for h, r in xs if r and r["ok"]]
-        same = sum(all(h["metrics"][k] == r["metrics"][k] for k in SAME) for h, r in ok)
-        out.append([m, len(xs), len(ok), same, len(ok) - same])
+        both = [(h, r) for h, r in xs if h["ok"] and r and r["ok"]]
+        same = sum(
+            all(h["metrics"][k] == r["metrics"][k] for k in SAME) for h, r in both
+        )
+        recovered = sum(not h["ok"] and r is not None and r["ok"] for h, r in xs)
+        lost = sum(h["ok"] and (r is None or not r["ok"]) for h, r in xs)
+        out.append([m, len(xs), len(both), same, len(both) - same, recovered, lost])
     return analysis.table(
-        ["method", "jobs", "replayed ok", "same outcome", "different trajectory"], out
-    )
+        ["method", "jobs", "both ok", "same outcome", "different trajectory",
+         "historical failed, replay ok", "historical ok, replay failed"], out)  # fmt: skip
+
+
+def truncated(row) -> bool:
+    """Any cleaner reply cut at the token limit, parsed or not (replay telemetry)."""
+    m = row["metrics"]
+    return m.get("cleaner_truncated", 0) > 0 or m.get("cleaner_outcome") == "truncated"
 
 
 def outcomes(rep) -> str:
@@ -157,7 +169,7 @@ def adaptive_summary(hist, rep) -> str | None:
                 ),
                 sum(x.get("unsafe_commits", 0) for x in hs),
                 sum(x.get("unsafe_commits", 0) for x in rs),
-                sum(x.get("cleaner_outcome") == "truncated" for x in rs),
+                sum(truncated({"metrics": x}) for x in rs),
             ]
         )
     return analysis.table(
@@ -177,16 +189,16 @@ def adaptive_summary(hist, rep) -> str | None:
     )
 
 
+def scheduled(run: Path) -> dict:
+    """Latest row per job in the run's frozen manifest; unscheduled rows never enter a statistic."""
+    if not (run / "jobs.json").exists():
+        return read_results(run / "results.jsonl")
+    return scheduled_results(run / "results.jsonl").results
+
+
 def report(run: Path, replay: Path) -> str:
-    hist, rep = (
-        read_results(run / "results.jsonl"),
-        read_results(replay / "results.jsonl"),
-    )
-    untruncated = [
-        r
-        for r in rep.values()
-        if r["ok"] and r["metrics"].get("cleaner_outcome") != "truncated"
-    ]
+    hist, rep = scheduled(run), scheduled(replay)
+    untruncated = [r for r in rep.values() if r["ok"] and not truncated(r)]
     paired = (contrasts("historical (primary)", hist.values()) + contrasts("replay", rep.values())
               + contrasts("replay, truncated jobs excluded", untruncated))  # fmt: skip
     adapt = adaptive_summary(hist, rep)

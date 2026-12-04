@@ -224,7 +224,7 @@ def test_mock_run_then_analyze_pairs_with_history(tmp_path):
     text = exp4.analyze(a).read_text()
     assert "Paired differences" in text and "Gate 3: FAIL" in text
     assert "| p0.5-r0.8 | oneshot-prefetch - oneshot | secure + retained | 2 |" in text
-    assert "truncated / errored cleaner jobs excluded" in text
+    assert "jobs with a cleaner error excluded" in text
     sensitivity = text.split("clustered by suite/user task", 1)[1].split("\n## ", 1)[0]
     assert "| p0.5-r0.8 | oneshot-prefetch - oneshot | all |" in sensitivity
     assert "| p0.5-r0.8 | agentic - oneshot-prefetch | all |" in sensitivity
@@ -344,7 +344,7 @@ def test_analyze_drops_truncated_prefetch_and_errored_history_in_sensitivity(tmp
     write_rows(tmp_path / "full" / "results.jsonl", hist_rows)
     a = exp4.parser().parse_args(["analyze", "--mock", "--runs-dir", str(tmp_path)])
     text = exp4.analyze(a).read_text()
-    trunc_sec = text.split("truncated / errored cleaner jobs excluded", 1)[1].split(
+    trunc_sec = text.split("jobs with a cleaner error excluded", 1)[1].split(
         "\n## ", 1
     )[0]
     # cases[0] truncated in prefetch, cases[1] errored in oneshot -> 1 pair left for prefetch-oneshot, 2 for agentic-prefetch
