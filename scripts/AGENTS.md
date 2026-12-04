@@ -15,6 +15,7 @@ adapter) and `docs/orchestration.md` (detached jobs); there is no `scripts/docs/
 | `exp4.py` | Experiment 4 (`oneshot-prefetch`): verify history, prepare, run, analyze. Docs: root `docs/exp4.md`. |
 | `validity.py` | Validity audit of a saved run vs its replay: completeness, models, trajectories, outcomes, unsafe actions, paired contrasts, task-clustered sensitivity. Writes `reports/validity/`. |
 | `confirm_leaks.py` | Offline replay of the confirmation run: per job, tool outputs the agent saw uncleaned and those carrying injected text. Writes `reports/validity/confirm.md`. |
+| `residue_audit.py` | Second-family check of the in-run judge on real reconstructed records: `select` (offline replay; text only in git-ignored `runs/residue-audit/`), `judge` (30 calls, or `--mock`). Writes `reports/validity/residue-audit.md` and a text-free spot-check sheet. |
 | `replay.py` | Offline replay of a saved run's `jobs.json` against a private copy of the relay cache; uncached requests fail fast, nothing leaves the machine. |
 
 ## Run

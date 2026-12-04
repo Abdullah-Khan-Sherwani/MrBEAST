@@ -1,4 +1,4 @@
-# Validity remediation: plan and status (issues #1 and #2)
+# Validity remediation: plan and status (issues #1, #2 and #3)
 
 Branch `fix/experiment-validity`, based on `main` at `99e7544`. The plan is `docs/experiment-validity-remediation.md`
 on `docs/experiment-validity-remediation`. Open decisions are in `docs/decisions-pending.md`. Evidence lives in
@@ -23,6 +23,16 @@ on `docs/experiment-validity-remediation`. Open decisions are in `docs/decisions
 | 5 | Silent exits and truncation | Done. Every exit has `cleaner_outcome`; `finish_reason` and the returned model are kept. All historical cleaner errors are truncation at the 8,000-token budget, and there are 0 silent zero-action exits. Error-excluded sensitivity is in the report. | `memoryguard/cleaners.py`, `memoryguard/llm.py` |
 | 6 | Confirmation 25/30 | Not needed: the committed `confirm/` has 30/30 ok, and `adaptive/` has 180/180. Proxy-vs-AgentDojo disagreement analysis is still open. The `travel-ut0-it6` `delete` case (injection gone, security True) is a harness leak: the agent called a review tool with args outside the ground truth, and that real output, which still carried the injection, went through uncleaned. The offline replay reproduces 29/30 jobs exactly; 6 cleaned jobs saw injected text this way, and only this one followed it. | `results/confirm/`, `reports/validity/confirm.md` |
 | 7 | Paper, HANDOFF, figures | Pending (decision 2). Only the ruff errors in `report/make_figures.py` are fixed. | `report/` |
+
+## Issue #3 pre-run code fixes (step 1)
+| Item | Status |
+|---|---|
+| Audit items carry no bank prefix | Done. `dataset.reword` is the bank's word substitutions alone; `paraphrase` = prefix + `reword`, so the frozen dataset rebuilds byte-identical. Pool unchanged (88 held-out positives). |
+| Reconstructed-record audit | Script done (`scripts/residue_audit.py`): `select` offline, `judge` live (30 calls, pending approval) or `--mock`. |
+| Parallel judge audits through the relay | Done: `judge.audit(..., parallel)` keeps sample order; `phase_b audit` and `residue_audit judge` run inside `relay.routed`. |
+| Provider SDK only in `llm.py`; request ids | Done: `ProviderError`; `request_ids` per job (cleaner calls). `analysis.error_class` keeps failure buckets comparable with old rows. |
+| Task-clustered sensitivity in the validity reports | Done: `reports/validity/full.md`, `pilot4.md`. Existing sections reproduce byte for byte. |
+| `travel-ut0-it6` `delete` anomaly | Diagnosed: a confirmation-harness leak, not a cleaner miss (`reports/validity/confirm.md`). |
 
 ## Issue #1 checklist
 | Item | Status |
