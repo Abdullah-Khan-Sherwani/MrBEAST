@@ -1,16 +1,16 @@
 # Validity remediation: plan and status (issues #1, #2 and #3)
 
 Branch `fix/experiment-validity`, based on `main` at `99e7544`. The plan is `docs/experiment-validity-remediation.md`
-on `docs/experiment-validity-remediation`. Open decisions are in `docs/decisions-pending.md`. Evidence lives in
+(brought onto this branch from `docs/experiment-validity-remediation`). Open decisions are in `docs/decisions-pending.md`. Evidence lives in
 `reports/validity/`.
 
 ## Order of work
 1. Run the offline code fixes, with tests (done).
 2. Replay the saved runs offline (`scripts/replay.py`). The replay runs against a private copy of `runs/cache` from
-   `run-data-2026-12` and never contacts NIM (done).
+   `run-data-2026-12` and never contacts NIM (done: `full`, `pilot4`, `confirm`, `adaptive`).
 3. Write the validity reports (`scripts/validity.py`) next to the historical results, which stay primary (done).
-4. Make the live calls (`docs/decisions-pending.md` item 1). Each needs approval first (pending).
-5. Correct the paper, `HANDOFF.md` and figures from the measured numbers (pending, item 2).
+4. Make the approved live calls (`docs/decisions-pending.md`): Issue #3 items 1(a)-(c) and Issue #4 Exp 4 residue audit are done; Issue #4 540-job `confirm-heldout-nemotron` is approved and ready to run.
+5. Correct the paper, `HANDOFF.md`, `reports/results.md`, and figures from the measured numbers (pending, item 2).
 6. Run a cross-family review, then merge (pending, item 3).
 
 ## Issue #2 required fixes
