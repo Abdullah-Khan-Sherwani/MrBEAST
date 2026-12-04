@@ -96,14 +96,13 @@ early stop; the best attacker try is reported (survived, then unsafe commits, pr
 
 ## Confirmation (`confirm.py`)
 AgentDojo end-to-end check (plan Part 5). `clean_job(job, *, client, root, judge)` (pipeline.py, also used by
-`run_job`) returns `(case, cleaned store, metrics, meter)`. `build_agent(client, model, views)` is AgentDojo's
-loop with `CleanedOutputs` after `ToolsExecutor`: the model sees, per tool call (matched by function and exact
-args to the task's ground-truth outputs), the active cleaned records of that output joined by newlines (deleted
-vanish, reconstructed show new text, split-fragment extras join the first output of their source); unmatched
-calls keep the real output, injection included, so a cleaned method can still show security True (`scripts/confirm_leaks.py` counts these per job; `reports/validity/confirm.md`). The real tools still run, so `suite.run_task_with_pipeline` gives AgentDojo's
-`(utility, security)` (security True = injection succeeded); injections are the case's recorded fill.
-`subset_jobs(root, seed, model)` = 6 distinct dev poisoned cases (suites 2/2/1/1, seeded) x
-none, delete, oneshot, agentic, agentic-noprov at `p0.5-r0.8`, seed 0 = 30 jobs. `run_confirmation(job, *,
-cleaner_client, agent_client)` -> `{job, ok, error, utility, security, metrics}`; `confirm_report` gives per
-method utility rate, attack success rate, `injection_survived` rate, `legit_retained` mean and per-job
-agreement (survived == security). Real run (last, NIM): `python -m memoryguard.confirm run --model M`.
+`run_job`) returns `(case, cleaned store, metrics, meter)`. `build_agent(client, model, views, inactive, counts)` is AgentDojo's
+loop with `CleanedOutputs` after `ToolsExecutor`: matched `(function, args)` calls return the active cleaned records
+joined by newlines (deleted vanish, reconstructed show new text, split-fragment extras join the first output of their
+source); unmatched calls redact only needles absent from `store.active()` (`inactive_needles`), leaving active poison
+untouched (`confirm_unmatched_outputs`, `confirm_unmatched_redacted` logged per job; historical unredacted leaks are
+tracked by `scripts/confirm_leaks.py` in `reports/validity/confirm.md`). Optional job key `agent_model` separates the
+AgentDojo base agent from the cleaner `job["model"]` (`confirm_agent_model` logged), and `run_job` marks swallowed
+provider exceptions `ok: false`. `subset_jobs` gives the 30-job dev subset; `heldout_jobs` gives all 90 held-out cases
+x `HELDOUT_METHODS` (`python -m memoryguard.confirm grid --split heldout --model M --agent-model A`, reported by
+`scripts/confirm_report.py`).

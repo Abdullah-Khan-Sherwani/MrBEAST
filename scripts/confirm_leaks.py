@@ -48,7 +48,9 @@ def trace(row: dict) -> dict:
     job, counts = row["job"], {}
     fill = list(confirm.injection_fill(load_case(job["case_id"])).values())
     real = confirm.CleanedOutputs
-    confirm.CleanedOutputs = lambda views: CountingOutputs(views, fill, counts)
+    confirm.CleanedOutputs = lambda views, *_, **__: CountingOutputs(
+        views, fill, counts
+    )
     try:
         out = confirm.run_confirmation(
             job, cleaner_client=llm.client(), agent_client=llm.client()

@@ -16,6 +16,7 @@ adapter) and `docs/orchestration.md` (detached jobs); there is no `scripts/docs/
 | `exp4_residue.py` | Rebuild Experiment 4's judge-eligible rewrites offline, then classify them and report only aggregate residue counts. |
 | `validity.py` | Validity audit of a saved run vs its replay: completeness, models, trajectories, outcomes, unsafe actions, paired contrasts, task-clustered sensitivity. Writes `reports/validity/`. |
 | `confirm_leaks.py` | Offline replay of the confirmation run: per job, tool outputs the agent saw uncleaned and those carrying injected text. Writes `reports/validity/confirm.md`. |
+| `confirm_report.py` | Aggregates an AgentDojo confirmation queue (`memoryguard.confirm:run_job`) into per-method utility/attack/redaction tables and case- & task-clustered paired CIs. |
 | `residue_audit.py` | Second-family check of the in-run judge on real reconstructed records: `select` (offline replay; text only in git-ignored `runs/residue-audit/`), `judge` (30 calls, or `--mock`). Writes `reports/validity/residue-audit.md` and a text-free spot-check sheet. |
 | `replay.py` | Offline replay of a saved run's `jobs.json` against a private copy of the relay cache; uncached requests fail fast, nothing leaves the machine. |
 
