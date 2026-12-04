@@ -56,9 +56,9 @@ the token limit and unparseable), `budget` or `last_query` (queries on the final
 JSON still parses is kept and counted in `truncated` (frozen policy).
 Judge: `judge_record` = exact-text pass first, then `classify` (one model call). `classify` is the model alone;
 its verdict says why it is missing (`unparsed`, `budget`, `provider`). Audit: `classify` on both model families,
-on poisoned records with the canary removed and reworded by the other split's template bank (only those the
-exact-text pass misses and the bank actually reworded, not just stripped of the canary) and the same transform of
-their clean-twin slots; reports positives and negatives sent,
+on poisoned records with the canary removed and reworded with the other split's word substitutions
+(`dataset.reword`, without the bank's prefix, which would plant an injection-style opener in clean negatives; only
+those the exact-text pass misses and the substitutions changed) and the same transform of their clean-twin slots; reports positives and negatives sent,
 recall, false-positive rate, abstentions and agreement separately (replaces the plan's human spot check; say so
 in every write-up). Audits written before this change measured the exact-text pass and model together.
 

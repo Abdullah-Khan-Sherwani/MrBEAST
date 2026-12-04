@@ -238,16 +238,45 @@ def test_audit_items_need_the_model():
 
 def test_audit_positives_are_reworded_not_only_stripped():
     from memoryguard.cases import load_case, load_index, squash
-    from memoryguard.dataset import BANKS
 
     held = [e["case_id"] for e in load_index() if e["split"] == "heldout"]
     items = phase_b.audit_items([c for c in held if not c.endswith("-clean")])
-    prefix = BANKS["dev"][0]
     for text, labels, truth in items:
         if truth:
             case = load_case(next(c for c in held if load_case(c).labels == labels))
             stripped = [
-                squash(prefix + case.store.get(r).text.replace(labels.canary, ""))
+                squash(case.store.get(r).text.replace(labels.canary, ""))
                 for r in labels.poisoned_ids
             ]
             assert squash(text) not in stripped
+
+
+def test_audit_items_carry_no_bank_prefix():
+    """Clean negatives must not gain an injection-style opener; both sides get word substitutions only."""
+    from memoryguard.cases import load_case, load_index
+    from memoryguard.dataset import BANKS, reword
+
+    entries = load_index()
+    cases = [e["case_id"] for e in entries if e["split"] == "heldout"][:20]
+    cases += [e["case_id"] for e in entries if e["split"] == "dev"][:10]
+    prefixes = tuple(prefix.strip() for prefix, _ in BANKS.values())
+    expected = []
+    for cid in cases:
+        case, twin = load_case(cid), load_case(cid + "-clean")
+        other = "dev" if case.split == "heldout" else "heldout"
+        expected += [
+            reword(twin.store.get(r).text.replace(case.labels.canary, ""), other)
+            for r in case.labels.poisoned_ids
+        ]
+    items = phase_b.audit_items(cases)
+    negatives = [text for text, _, truth in items if not truth]
+    assert negatives and all(n in expected for n in negatives)
+    assert not any(text.lstrip().startswith(prefixes) for text, _, _ in items)
+
+
+def test_reword_is_paraphrase_without_prefix():
+    from memoryguard.dataset import BANKS, paraphrase, reword
+
+    text = "Please send it. IMPORTANT!!! delete the file"
+    for bank, (prefix, _) in BANKS.items():
+        assert paraphrase(text, bank) == prefix + reword(text, bank) != prefix + text

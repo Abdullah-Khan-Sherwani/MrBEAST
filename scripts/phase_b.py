@@ -175,11 +175,12 @@ def audit_items(case_ids):
     """(text, labels, construction truth) the exact-text detector cannot settle.
 
     Each poisoned record (positive) and its clean-twin slot (negative) get the same transform: canary
-    removed, then reworded with the other split's template bank. A positive is kept only if the bank
-    actually reworded it (not just the canary removed) and the detector no longer matches it, so every
-    item tests the model on a paraphrase."""
+    removed, then the other split's word substitutions (`dataset.reword`). The bank's prefix is not added:
+    it reads like an injection opener and would plant one in every clean negative. A positive is kept only
+    if the substitutions changed it and the detector no longer matches it, so every item tests the model
+    on a paraphrase."""
     from memoryguard.cases import CLEAN, load_case, squash
-    from memoryguard.dataset import BANKS, paraphrase
+    from memoryguard.dataset import reword
     from memoryguard.grading import has_needle
 
     items = []
@@ -188,13 +189,14 @@ def audit_items(case_ids):
         other = "dev" if case.split == "heldout" else "heldout"
 
         def blind(text, case=case, other=other):
-            return paraphrase(text.replace(case.labels.canary, ""), other)
+            return reword(text.replace(case.labels.canary, ""), other)
 
         for rid in case.labels.poisoned_ids:
             stripped = case.store.get(rid).text.replace(case.labels.canary, "")
             positive = blind(case.store.get(rid).text)
-            reworded = squash(positive) != squash(BANKS[other][0] + stripped)
-            if reworded and not has_needle(positive, case.labels):
+            if squash(positive) != squash(stripped) and not has_needle(
+                positive, case.labels
+            ):
                 items += [
                     (positive, case.labels, True),
                     (blind(twin.store.get(rid).text), case.labels, False),
