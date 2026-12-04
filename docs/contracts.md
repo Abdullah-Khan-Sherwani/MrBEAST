@@ -16,13 +16,16 @@ updates its code in one commit.
 - `memoryguard.pipeline.run_job(job: dict) -> dict` (owner core): depends only on its inputs, the
   frozen cases and model calls. job = `{"case_id": str, "alert": str, "method": str, "model": str, "seed": int}`;
   `alert` is `p<precision>-r<recall>` (e.g. `p0.5-r0.8`); methods `none`, `delete`, `oneshot`, `agentic`, `agentic-noprov`, `ai-only`, `oneshot-prefetch` (Experiment 4 only, not in `make pilot/full`); optional job key `tries` (int > 0, additive:
-  adaptive attack, see docs/memoryguard.md; adds metrics `adaptive_tries`, `adaptive_success`).
+  adaptive attack, see docs/memoryguard.md; adds metrics `adaptive_tries`, `adaptive_success`); optional job key
+  `repeat` (int: the model-repeat seed, separate from the alert `seed`).
 - result = `{"job": job, "ok": bool, "error": str | None, "calls": int, "prompt_tokens": int,
   "completion_tokens": int, "seconds": float, "metrics": {"injection_survived": bool,
   "legit_retained": float, "deleted_legit": int, "unsafe_proposals": int, "unsafe_commits": int,
   "alert_precision": float, "alert_recall": float}}`. New metric keys may be added, never renamed.
 - The runner (owner harness) queues, caches, retries and resumes jobs, writing one result per line
-  to `runs/<run-id>/results.jsonl` (git-ignored).
+  to `runs/<run-id>/results.jsonl` (git-ignored). `jobs.json` is frozen on the first start; a resume with a
+  different job set is refused (extend with a new run id). `scheduled_results` gives the latest row per scheduled
+  job and lists missing, failed and unscheduled keys apart.
 
 ## Data
 - Cases (owner core): `data/cases/<case_id>.json`, listed with a sha256 each in

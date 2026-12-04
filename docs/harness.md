@@ -8,7 +8,7 @@ Owner: `harness`. Contract with core: `docs/contracts.md`. Production differs fr
 | `memoryguard/mocknim.py` | OpenAI-compatible NIM mock: `/v1/chat/completions` (tools, `response_format`, `usage`), `/v1/models`, `/_stats`. |
 | `memoryguard/relay.py` | Local layer the runner puts in front of NIM: response cache, retry/back-off, deadline. |
 | `memoryguard/runner.py` | `grid` builds jobs, `run` queues them, writes `runs/<id>/results.jsonl`, resumes. |
-| `memoryguard/analysis.py` | Tables from results (`python -m memoryguard.analysis runs/<id> --out report.md`). |
+| `memoryguard/analysis.py` | Tables from results (`python -m memoryguard.analysis runs/<id> --out report.md`). Method pairs match exact cells (case, alert, model, seed, repeat) before averaging and report one-sided cells; a labelled task-clustered sensitivity section follows the primary intervals. |
 | `scripts/mock_run.py`, `scripts/mock_stub.py` | `make mock` driver and the stand-in `run_job` + synthetic cases. |
 | `scripts/phase_b.py` | `make pilot / full / audit / report` (real or `MOCK=1`) and `make mock-b` (smoke of all four). See `docs/phase-b.md`. |
 | `scripts/mock_ci.py` | Detached loop running `make check` and `make mock` on every new commit. |
@@ -32,7 +32,7 @@ Owner: `harness`. Contract with core: `docs/contracts.md`. Production differs fr
   jobs in flight; the next `run` drops a half-written last line and skips every job that has a line.
   `--retry-failed` redoes `ok: false` ones (the last line per job wins in `read_results`). One runner per run id
   (flock on `runs/<id>/run.lock`); SIGTERM exits at once (143), nothing is lost.
-- With `NIM_BASE_URL` set, `run` starts a relay and points the jobs at it. Cache key = sha256(path + body), shared
+- With `NIM_BASE_URL` set, `run` starts a relay and points the jobs at it (`relay.routed`, also used by the audits). Cache key = sha256(path + body), shared
   by all runs in `<runs-dir>/cache`: **put the job seed in the request (`seed=`), or seeds share replies.** Only
   200s are cached. 429/5xx/connection errors retry until `--deadline-s` (default 900 = the plan's 15 minutes):
   `Retry-After` is honoured, otherwise back-off `--backoff-s * 2^n` with jitter. Upstream gets

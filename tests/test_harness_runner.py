@@ -61,8 +61,57 @@ def test_rerun_skips_finished_jobs(tmp_path):
 
     out = tmp_path / "r.jsonl"
     runner.run(jobs_for("a"), echo, out)
-    assert runner.run(jobs_for("a", "b"), echo, out) == (4, 4, 0)
-    assert len(lines(out)) == 8
+    assert runner.run(jobs_for("a"), echo, out) == (0, 4, 0)
+    assert len(lines(out)) == 4
+
+
+def test_changed_manifest_is_rejected_and_results_untouched(tmp_path):
+    from harness_jobs import echo
+
+    out = tmp_path / "r.jsonl"
+    runner.run(jobs_for("a"), echo, out)
+    before = out.read_bytes()
+    with pytest.raises(SystemExit, match="new run id"):
+        runner.run(jobs_for("a", "b"), echo, out)
+    assert out.read_bytes() == before
+    assert json.loads((tmp_path / "jobs.json").read_text()) == jobs_for("a")
+
+
+def test_same_jobs_in_another_order_resume(tmp_path):
+    from harness_jobs import echo
+
+    out = tmp_path / "r.jsonl"
+    runner.run(jobs_for("a"), echo, out)
+    assert runner.run(jobs_for("a")[::-1], echo, out) == (0, 4, 0)
+
+
+def test_scheduled_results_report_missing_failed_and_extra(tmp_path):
+    out = tmp_path / "r.jsonl"
+    a, b, c = (runner.grid([x], ["al"], ["none"], ["m"], [0])[0] for x in "abc")
+    (tmp_path / "jobs.json").write_text(json.dumps([a, b, c]))
+    rows = [
+        {"job": a, "ok": True},
+        {"job": b, "ok": False},
+        {"job": {"case_id": "z"}, "ok": True},
+    ]
+    out.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    got = runner.scheduled_results(out)
+    assert set(got.results) == {runner.key(a), runner.key(b)}
+    assert got.missing == [runner.key(c)]
+    assert got.failed == [runner.key(b)]
+    assert got.extra == [runner.key({"case_id": "z"})]
+
+
+def test_retry_keeps_the_failed_line_and_latest_state_is_ok(tmp_path):
+    from harness_jobs import echo, flaky
+
+    out = tmp_path / "r.jsonl"
+    jobs = jobs_for("a", "bad")
+    runner.run(jobs, flaky, out)
+    runner.run(jobs, echo, out, retry_failed=True)
+    assert sum(not r["ok"] for r in lines(out)) == 4
+    got = runner.scheduled_results(out)
+    assert not got.failed and not got.missing and len(got.results) == 8
 
 
 def test_exception_becomes_a_failed_result_and_retry_failed_redoes_it(tmp_path):

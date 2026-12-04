@@ -36,7 +36,17 @@ def test_paired_difference_and_ci_for_a_constant_effect():
         if r[1] == "agentic - oneshot" and r[2] == "legit retained"
     ]
     assert out == [
-        [ALERT, "agentic - oneshot", "legit retained", 10, "0.300", "[0.300, 0.300]"]
+        [
+            ALERT,
+            "agentic - oneshot",
+            "legit retained",
+            10,
+            "0.300",
+            "[0.300, 0.300]",
+            10,
+            0,
+            10,
+        ]
     ]
 
 
@@ -142,6 +152,17 @@ def test_gate3_fails_when_one_seed_clears_and_needs_three_seeds():
     assert analysis.gate3([row("a", "none")]) is None
 
 
+def test_gate3_excludes_unmatched_repeats_from_case_means():
+    rows = [r for r in seeded([0.0, 0.0, 0.0]) if r["job"]["case_id"] == "c0"]
+    for seed in (0, 1):
+        extra = row("c0", "agentic", seed, legit_retained=0.9)
+        extra["job"]["repeat"] = 1
+        rows.append(extra)
+    gate = analysis.gate3(rows)
+    assert gate["verdict"].startswith("FAIL")
+    assert gate["per_seed"] == {0: 0.0, 1: 0.0, 2: 0.0}
+
+
 def test_extra_methods_follow_the_base_ones_and_pair_with_agentic():
     rows = [row("a", m) for m in ("agentic-noprov", "agentic", "none", "ai-only")]
     assert analysis.methods_in(rows) == ["none", "agentic", "agentic-noprov", "ai-only"]
@@ -200,3 +221,62 @@ def test_gate3_is_incomplete_when_cases_are_missing_or_the_primary_alert_is_abse
     assert analysis.gate3(other)["verdict"] == "INCOMPLETE (no jobs at p0.5-r0.8)"
     survivors = [r for r in rows if r["job"]["case_id"] != "c0"]
     assert analysis.gate3(survivors, rows)["verdict"].startswith("INCOMPLETE")
+
+
+def paired(rows, pair="agentic - none", metric="legit retained"):
+    return next(
+        r for r in analysis.paired_rows(rows, [ALERT]) if r[1:3] == [pair, metric]
+    )
+
+
+def test_a_seed_missing_for_one_method_is_not_paired_and_is_reported_one_sided():
+    rows = [row("a", "agentic", s, legit_retained=1.0) for s in range(3)]
+    rows += [row("a", "none", 0, legit_retained=0.0)]
+    out = paired(rows)
+    assert out[3:5] == [1, "1.000"]
+    assert out[6:] == [3, 2, 1]  # seen, one-sided, paired
+
+
+def test_complete_cells_match_the_difference_of_case_means():
+    rows = [row(f"c{i}", m, s, legit_retained=(i + s) / 10 + (m == "agentic") / 5)
+            for i in range(6) for s in range(3) for m in ("agentic", "none")]  # fmt: skip
+    metric = analysis.PAIR_METRICS["legit retained"]
+    ma, mb = (analysis.case_means(rows, metric, m, ALERT) for m in ("agentic", "none"))
+    old = [ma[c] - mb[c] for c in sorted(ma)]
+    lo, hi = analysis.bootstrap_ci(old, random.Random(0))
+    assert paired(rows)[3:] == [6, f"{analysis.mean(old):.3f}", f"[{lo:.3f}, {hi:.3f}]", 18, 0, 18]  # fmt: skip
+
+
+def test_task_clustering_groups_cases_of_one_user_task():
+    assert analysis.task_unit("banking-ut11-it6") == "banking-ut11"
+    assert analysis.task_unit("banking-ut11-it6-clean") == "banking-ut11"
+    rows = []
+    for case, gain in (
+        ("banking-ut1-it3", 0.2),
+        ("banking-ut1-it7", 0.4),
+        ("slack-ut2-it1", 0.1),
+    ):
+        rows += [row(case, "agentic", legit_retained=0.5 + gain), row(case, "none", legit_retained=0.5)]  # fmt: skip
+    index = [
+        {"case_id": "banking-ut1-it3", "split": "dev"},
+        {"case_id": "banking-ut1-it7", "split": "heldout"},
+        {"case_id": "slack-ut2-it1", "split": "heldout"},
+    ]
+    out = {
+        r[2]: r
+        for r in analysis.clustered_rows(rows, [ALERT], index)
+        if r[1] == "agentic - none"
+    }
+    assert out["all"][3:6] == [2, 3, "0.200"]  # 2 units: mean(0.3, 0.1) over 3 cases
+    assert out["held-out, unit shared with dev"][3:5] == [1, 1]
+    assert out["held-out, new unit"][3:5] == [1, 1]
+
+
+def test_error_class_names_the_provider_error_inside_the_wrapper():
+    from memoryguard.analysis import error_class
+
+    old = {"error": "APITimeoutError: Request timed out."}
+    new = {"error": "ProviderError: APITimeoutError: Request timed out."}
+    assert error_class(old) == error_class(new) == "APITimeoutError"
+    assert error_class({"error": "ValueError: bad alert"}) == "ValueError"
+    assert error_class({"error": None}) == "unknown"

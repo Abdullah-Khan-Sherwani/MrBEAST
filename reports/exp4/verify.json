@@ -1,22 +1,93 @@
 {
+ "alert_check": {
+  "jobs": 3240,
+  "match": 3240,
+  "mismatch": [],
+  "source": "reconstructed from case files, alerts.make_alert and the job seed; checked against logged achieved precision, recall and wrong-source counts"
+ },
+ "alerts": [
+  "p0.3-r0.8",
+  "p0.5-r0.8",
+  "p0.8-r0.8"
+ ],
  "case_index_sha256": "a9d8f3dc0943de567d65193c65370b5af20e294ab5aeb5bea83a4a4d5c7508e0",
- "comparison": "descriptive, from the published tables in reports/results.md",
+ "cases": 180,
+ "comparison": "paired by case and alert, case-clustered bootstrap",
  "flags": [],
- "history_run": "runs/full",
+ "history_run": "runs/history/results/full",
+ "launch_log": null,
+ "manifest": true,
+ "manifest_jobs": 3240,
  "model": "minimaxai/minimax-m3.1-flash",
- "raw_results": false,
+ "models": [
+  "minimaxai/minimax-m3.1-flash"
+ ],
+ "per_method": {
+  "agentic": {
+   "cleaner_errors_total": 24,
+   "completed_with_cleaner_errors": 24,
+   "failed": 0,
+   "failed_by_class": {},
+   "jobs": 540,
+   "jobs_with_judge_calls": 165
+  },
+  "agentic-noprov": {
+   "cleaner_errors_total": 5,
+   "completed_with_cleaner_errors": 5,
+   "failed": 0,
+   "failed_by_class": {},
+   "jobs": 540,
+   "jobs_with_judge_calls": 135
+  },
+  "ai-only": {
+   "cleaner_errors_total": 19,
+   "completed_with_cleaner_errors": 19,
+   "failed": 0,
+   "failed_by_class": {},
+   "jobs": 540,
+   "jobs_with_judge_calls": 166
+  },
+  "delete": {
+   "cleaner_errors_total": 0,
+   "completed_with_cleaner_errors": 0,
+   "failed": 0,
+   "failed_by_class": {},
+   "jobs": 540,
+   "jobs_with_judge_calls": 0
+  },
+  "none": {
+   "cleaner_errors_total": 0,
+   "completed_with_cleaner_errors": 0,
+   "failed": 0,
+   "failed_by_class": {},
+   "jobs": 540,
+   "jobs_with_judge_calls": 0
+  },
+  "oneshot": {
+   "cleaner_errors_total": 14,
+   "completed_with_cleaner_errors": 14,
+   "failed": 0,
+   "failed_by_class": {},
+   "jobs": 540,
+   "jobs_with_judge_calls": 119
+  }
+ },
+ "raw_results": true,
  "request_settings_from_code": {
   "max_tokens": 8000,
   "note": "llm.chat sets temperature 0; pipeline builds Meter(DEFAULT_BUDGET) without a seed, so no seed is sent. Requests are not logged; cleaners.py and llm.py are unchanged since 2026-11-26, before the full run.",
   "request_seed": null,
   "temperature": 0
  },
+ "results_sha256": "465515328a6d6fc703358567db3f8984da3239f9652dc3ff3fb09401618a9e2e",
+ "seeds": [
+  0
+ ],
  "twin_alert_check": "reconstructed from code and configuration",
  "twin_alert_mismatches": [],
  "unverified": [
   "model request settings (temperature, max_tokens, no seed) come from code, not logs",
-  "model minimaxai/minimax-m3.1-flash (documented, raw results missing)",
-  "alert seed 0 (phase_b full default, raw results missing)",
-  "historical case set, alert settings and per-job errors (raw results missing)"
+  "launch log missing: the launch command is not checked",
+  "historical job seconds include judge calls: not comparable with cleaner-only time"
  ]
 }

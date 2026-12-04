@@ -10,6 +10,10 @@ class BudgetExceeded(Exception):
     pass
 
 
+class ProviderError(Exception):
+    """The provider did not answer: HTTP error, timeout or lost connection. The message names the cause."""
+
+
 def _env(name: str) -> str:
     value = os.environ.get(name)
     if not value:
@@ -35,6 +39,20 @@ class Meter:
         self.prompt_tokens = 0
         self.completion_tokens = 0
         self.elapsed = 0.0
+        self.judge_elapsed = (
+            0.0  # evaluation-side judge time, kept apart from `elapsed`
+        )
+        self.finish_reasons: list[
+            str | None
+        ] = []  # one per call, None when not reported
+        self.models: list[str | None] = []  # the model the provider says answered
+        self.request_ids: list[
+            str | None
+        ] = []  # the provider's response id, one per call
+
+    def truncated(self) -> bool:
+        """The last reply stopped at the token limit."""
+        return bool(self.finish_reasons) and self.finish_reasons[-1] == "length"
 
     def remaining(self) -> int | None:
         if self.max_completion_tokens is None:
@@ -52,10 +70,16 @@ def chat(meter: Meter, client, model: str, messages: list[dict], **kw) -> str:
     if meter.seed is not None:
         kw.setdefault("seed", meter.seed)
     start = time.monotonic()
-    resp = client.chat.completions.create(model=model, messages=messages, **kw)
+    try:
+        resp = client.chat.completions.create(model=model, messages=messages, **kw)
+    except openai.APIError as e:  # callers never depend on the SDK's exception types
+        raise ProviderError(f"{type(e).__name__}: {e}") from e
     meter.elapsed += time.monotonic() - start
     meter.calls += 1
-    usage = resp.usage
+    usage, choice = resp.usage, resp.choices[0]
     meter.prompt_tokens += getattr(usage, "prompt_tokens", 0) or 0
     meter.completion_tokens += getattr(usage, "completion_tokens", 0) or 0
-    return resp.choices[0].message.content or ""
+    meter.finish_reasons.append(getattr(choice, "finish_reason", None))
+    meter.models.append(getattr(resp, "model", None))
+    meter.request_ids.append(getattr(resp, "id", None))
+    return choice.message.content or ""

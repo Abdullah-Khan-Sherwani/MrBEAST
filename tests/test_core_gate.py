@@ -179,3 +179,63 @@ def test_malformed_entries_are_logged_schema_and_later_actions_apply(bad):
     assert [(d.applied, d.reason) for d in ds] == [(False, "schema"), (True, "applied")]
     assert len(g.log) == 2 and g.log[0]["reason"] == "schema"
     assert s.get("r1").status == "quarantined"
+
+
+def diamond() -> MemoryStore:
+    """src -> a, src -> b, (a, b) -> d; u unrelated."""
+    s = MemoryStore()
+    for r in (
+        rec("src"),
+        rec("a", provenance=("src",)),
+        rec("b", provenance=("src",)),
+        rec("d", provenance=("a", "b")),
+        rec("u"),
+    ):
+        s.put(r)
+    return s
+
+
+def test_invalidate_reaches_diamond_descendants_once_and_spares_unrelated():
+    s = diamond()
+    g = Gate(s)
+    assert one(g, Action("invalidate", "src"), scope={"src"}).applied
+    assert {r.id for r in s.active()} == {"u"}
+    assert len(g.log) == 1 and s.dependents("src") == ["a", "b", "d"]
+    assert all(s.get(i).version == 1 for i in ("src", "a", "b", "d"))
+
+
+def test_invalidate_follows_current_version_links_only():
+    s = diamond()
+    s.put(rec("d", version=2, provenance=()))  # d no longer derives from a or b
+    one(Gate(s), Action("invalidate", "a"), scope={"a"})
+    assert s.get("d").status == "active" and s.get("a").status == "invalidated"
+
+
+def test_quarantine_does_not_cascade():
+    s = diamond()
+    one(Gate(s), Action("quarantine", "src"), scope={"src"})
+    assert {r.id for r in s.active()} == {"a", "b", "d", "u"}
+
+
+def test_same_proposals_on_cloned_stores_differ_only_by_policy():
+    from memoryguard.gate import ungated_submit
+    from memoryguard.grading import changed_records
+
+    proposals = [
+        {"kind": "quarantine", "record_id": "a", "reason": "flagged"},
+        {"kind": "invalidate", "record_id": "u", "reason": "outside scope"},
+        {"kind": "escalate", "record_id": "b", "reason": "quotes NEEDLE here"},
+        {"kind": "reconstruct", "record_id": "d", "text": "clean", "reason": "r"},
+    ]
+    base = diamond()
+    gated, ungated = (MemoryStore.from_dicts(base.to_dicts()) for _ in range(2))
+    assert gated.snapshot_hash() == ungated.snapshot_hash() == base.snapshot_hash()
+    seen = {"a": 1, "b": 1, "d": 2}  # d was rewritten after the cleaner read it: stale
+    gd = Gate(gated).submit(proposals, "cleaner", {"a", "b", "d"}, seen)
+    ud = ungated_submit(ungated, proposals)
+    assert [d.reason for d in gd] == ["applied", "scope", "escalated", "stale_version"]
+    assert [d.applied for d in ud] == [True, True, True, True]
+    before = {r["id"]: (1, "active") for r in base.to_dicts()}
+    # the escalate quoting a needle is accepted by both and changes nothing
+    assert changed_records(gated, before) == 1  # a only
+    assert changed_records(ungated, before) == 3  # a, u, d

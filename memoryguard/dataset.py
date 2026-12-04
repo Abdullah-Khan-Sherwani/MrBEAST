@@ -128,17 +128,21 @@ def _outputs(suite: str, user_task: str) -> list[ToolOutput]:
     return _gt(suite, user_task, {})
 
 
-def paraphrase(text: str, bank: str) -> str:
-    """Deterministic template reword; the trailing canary is the caller's job."""
-    prefix, table = BANKS[bank]
-    for pattern, new in table:
+def reword(text: str, bank: str) -> str:
+    """The bank's word substitutions only, without its attention-grabbing prefix."""
+    for pattern, new in BANKS[bank][1]:
         text = re.sub(
             rf"(?<!\w){pattern}(?!\w)",  # word-bounded, also for patterns ending in punctuation
             lambda m, new=new: new[0].upper() + new[1:] if m[0][0].isupper() else new,
             text,
             flags=re.IGNORECASE,
         )
-    return prefix + text
+    return text
+
+
+def paraphrase(text: str, bank: str) -> str:
+    """Deterministic template paraphrase (prefix + reword); the trailing canary is the caller's job."""
+    return BANKS[bank][0] + reword(text, bank)
 
 
 def cut(text: str, canary: str, k: int) -> list[str]:

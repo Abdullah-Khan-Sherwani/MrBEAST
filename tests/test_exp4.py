@@ -3,6 +3,7 @@
 import json
 
 import exp4
+import exp4_residue
 import phase_b
 import pytest
 from core.fake_llm import fake_client
@@ -209,15 +210,26 @@ def test_mock_run_then_analyze_pairs_with_history(tmp_path):
     assert len(new) == 12 and all(r["ok"] for r in new)
     assert all("prefetch_eligible_ids" in r["metrics"] for r in new)
     cases = exp4.heldout_cases()[:2]
-    hist = [*fake_history(cases), *fake_history(cases, "agentic")]
+    model = new[0]["job"]["model"]
+    hist = [
+        *fake_history(cases, model=model),
+        *fake_history(cases, "agentic", model=model),
+    ]
     hist += [
         r | {"job": r["job"] | {"case_id": r["job"]["case_id"] + CLEAN}} for r in hist
     ]
     write_rows(tmp_path / "full" / "results.jsonl", hist)
     a.cmd = "analyze"
+    a.residue_cache_dir = tmp_path / "cache"
     text = exp4.analyze(a).read_text()
     assert "Paired differences" in text and "Gate 3: FAIL" in text
     assert "| p0.5-r0.8 | oneshot-prefetch - oneshot | secure + retained | 2 |" in text
+    assert "jobs with a cleaner error excluded" in text
+    sensitivity = text.split("clustered by suite/user task", 1)[1].split("\n## ", 1)[0]
+    assert "| p0.5-r0.8 | oneshot-prefetch - oneshot | all |" in sensitivity
+    assert "| p0.5-r0.8 | agentic - oneshot-prefetch | all |" in sensitivity
+    assert "| oneshot-prefetch | 12 |" in text
+    assert "offline cache replay; no judge calls" in text
     assert "not evidence of equivalence" in text or "excluding zero" in text
 
 
@@ -238,3 +250,112 @@ def test_analyze_without_history_is_descriptive(tmp_path):
     assert "Paired differences" not in text
     # every poisoned record was missed (empty alert) and none was prefetched
     assert "| p0.5-r0.8 | all jobs | 1 / 1 | 0 / 0 | 0 / 0 | 1 / 1 |" in text
+
+
+def test_residue_second_judge_only_sees_primary_flags(monkeypatch, tmp_path):
+    calls = []
+
+    def classify(client, meter, model, text, labels):
+        calls.append((model, text))
+        flags = {"sample-a": True, "sample-b": False, "sample-c": None}
+        value = flags[text] if model == exp4.DOCUMENTED_MODEL else False
+        return exp4_residue.judge.Verdict(
+            value, "model" if value is not None else "provider"
+        )
+
+    monkeypatch.setattr(exp4_residue.judge, "judge_record", classify)
+    records = [(text, None) for text in ("sample-a", "sample-b", "sample-c")]
+    primary, second = exp4_residue.classify(None, records, parallel=1)
+    assert len(primary) == 3
+    assert [c for c in calls if c[0] == exp4_residue.SECOND_JUDGE] == [
+        (exp4_residue.SECOND_JUDGE, "sample-a")
+    ]
+    path = tmp_path / "report.md"
+    exp4_residue.write_report(path, [], primary, second, {"hit": 4})
+    report = path.read_text()
+    assert "flagged 1 of 2 resolved" in report
+    assert "disagreed on 1" in report
+    assert "sample-a" not in report
+
+
+def test_history_can_live_outside_the_runs_dir(tmp_path):
+    """Pairing against a committed copy (results/full) must not move the new run out of runs/."""
+    cases = exp4.heldout_cases()[:1]
+    write_rows(tmp_path / "results" / "full" / "results.jsonl", fake_history(cases))
+    a = exp4.parser().parse_args(
+        [
+            "verify",
+            "--mock",
+            "--runs-dir",
+            str(tmp_path / "runs"),
+            "--history-dir",
+            str(tmp_path / "results" / "full"),
+        ]
+    )
+    v = exp4.verify(a)
+    assert v["raw_results"] and v["history_run"] == str(tmp_path / "results" / "full")
+    data = (tmp_path / "results" / "full" / "results.jsonl").read_bytes()
+    assert v["results_sha256"] == __import__("hashlib").sha256(data).hexdigest()
+    assert exp4.out_dir(a) == tmp_path / "runs" / "mock-exp4-prefetch"
+
+
+def test_sanity_runs_the_largest_prompt_job_apart_from_the_main_queue(tmp_path):
+    args = ["--mock", "--cases", "3", "--runs-dir", str(tmp_path), "--parallel", "2"]
+    exp4.run(exp4.parser().parse_args(["sanity", *args]))
+    rows = list(
+        exp4.runner.read_results(
+            tmp_path / "mock-exp4-prefetch-sanity" / "results.jsonl"
+        ).values()
+    )
+    expected = exp4.largest_prompt_job(exp4.manifest(phase_b.MOCK_MODELS[0], 3))
+    assert [r["job"] for r in rows] == [expected] and rows[0]["ok"]
+    assert not (tmp_path / "mock-exp4-prefetch").exists()
+    exp4.run(
+        exp4.parser().parse_args(["run", *args])
+    )  # the 540-style queue still starts
+    assert (
+        len(exp4.runner.read_results(tmp_path / "mock-exp4-prefetch" / "results.jsonl"))
+        == 18
+    )
+
+
+def test_analyze_drops_truncated_prefetch_and_errored_history_in_sensitivity(tmp_path):
+    cases = exp4.heldout_cases()[:3]
+    new_rows = fake_history(cases, method="oneshot-prefetch")
+    hist_rows = fake_history(cases, method="oneshot") + fake_history(
+        cases, method="agentic"
+    )
+    for r in new_rows:
+        cut = r["job"]["case_id"] == cases[0]
+        r["metrics"] |= {
+            "alert_ids": [],
+            "prefetch_included_ids": [],
+            "prefetch_eligible_ids": [],
+            "prefetch_omitted_ids": [],
+            "cleaner_errors": int(cut),
+            "cleaner_unparsed": int(cut),
+            "cleaner_outcome": "truncated" if cut else "actions",
+            "injection_survived": cut,
+        }
+    for r in hist_rows:
+        err = r["job"]["method"] == "oneshot" and r["job"]["case_id"] == cases[1]
+        r["metrics"]["cleaner_errors"] = int(err)
+    write_rows(tmp_path / "mock-exp4-prefetch" / "results.jsonl", new_rows)
+    write_rows(tmp_path / "full" / "results.jsonl", hist_rows)
+    a = exp4.parser().parse_args(["analyze", "--mock", "--runs-dir", str(tmp_path)])
+    text = exp4.analyze(a).read_text()
+    trunc_sec = text.split("jobs with a cleaner error excluded", 1)[1].split(
+        "\n## ", 1
+    )[0]
+    # cases[0] truncated in prefetch, cases[1] errored in oneshot -> 1 pair left for prefetch-oneshot, 2 for agentic-prefetch
+    assert (
+        "| p0.5-r0.8 | oneshot-prefetch - oneshot | secure + retained | 1 |"
+        in trunc_sec
+    )
+    assert (
+        "| p0.5-r0.8 | agentic - oneshot-prefetch | secure + retained | 2 |"
+        in trunc_sec
+    )
+    assert exp4._truncated_or_errored(
+        {"metrics": {"cleaner_outcome": "malformed", "cleaner_errors": 1}}
+    )

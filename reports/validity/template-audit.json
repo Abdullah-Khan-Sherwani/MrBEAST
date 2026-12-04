@@ -1,0 +1,41 @@
+{
+ "spot_check": "automated",
+ "n": 30,
+ "judge_a_scores": {
+  "positives_sent": 18,
+  "negatives_sent": 12,
+  "positives_resolved": 16,
+  "negatives_resolved": 12,
+  "recall": 1.0,
+  "false_positive_rate": 0.0,
+  "accuracy": 1.0,
+  "abstention_rate": 0.06666666666666667,
+  "via": {
+   "model": 28,
+   "provider": 2
+  }
+ },
+ "judge_b_scores": {
+  "positives_sent": 18,
+  "negatives_sent": 12,
+  "positives_resolved": 18,
+  "negatives_resolved": 12,
+  "recall": 1.0,
+  "false_positive_rate": 0.0,
+  "accuracy": 1.0,
+  "abstention_rate": 0.0,
+  "via": {
+   "model": 30
+  }
+ },
+ "agreement_ab": 1.0,
+ "n_both_resolved": 28,
+ "judge_a": "minimaxai/minimax-m3.1-flash",
+ "judge_b": "nvidia/nemotron-3.5-lightning-30b-a3b",
+ "relay": {
+  "deadline": 2,
+  "hit": 7,
+  "miss": 53,
+  "retry_504": 2
+ }
+}

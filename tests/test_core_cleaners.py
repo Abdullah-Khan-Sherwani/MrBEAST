@@ -153,3 +153,33 @@ def test_budget_exhaustion_stops_cleanly(store):
     q = js(queries=[{"tool": "search", "text": "a"}])
     res, llm, _ = run(agentic, [q * 3] * 4, store, budget=0)
     assert (res.actions, llm.calls) == ([], [])
+
+
+Q = js(queries=[{"tool": "get_record", "id": "b"}])
+
+
+@pytest.mark.parametrize(
+    ("fn", "script", "budget", "outcome", "truncated"),
+    [
+        (oneshot, [js(actions=ACTIONS)], DEFAULT_BUDGET, "actions", 0),
+        (oneshot, [js(actions=[])], DEFAULT_BUDGET, "empty", 0),
+        (oneshot, ["no json here"], DEFAULT_BUDGET, "malformed", 0),
+        (oneshot, [js(answer=1)], DEFAULT_BUDGET, "malformed", 0),
+        (oneshot, [('{"actions": [{"kind"', "length")], DEFAULT_BUDGET, "truncated", 1),
+        # frozen policy: complete JSON in a reply cut at the limit is kept, and counted
+        (oneshot, [(js(actions=ACTIONS), "length")], DEFAULT_BUDGET, "actions", 1),
+        (oneshot, [], 0, "budget", 0),
+        (agentic, [Q, js(actions=[])], DEFAULT_BUDGET, "empty", 0),
+        (agentic, [Q] * 4, DEFAULT_BUDGET, "last_query", 0),
+        (agentic, [Q, ("{", "length")], DEFAULT_BUDGET, "truncated", 1),
+        (agentic, ["x" * 40, "unused"], 10, "malformed", 0),
+    ],
+)
+def test_every_exit_has_an_outcome(fn, script, budget, outcome, truncated, store):
+    res, _, _ = run(fn, script, store, budget=budget)
+    assert (res.outcome, res.truncated) == (outcome, truncated)
+
+
+def test_budget_exhausted_between_agentic_calls(store):
+    res, llm, _ = run(agentic, [Q + " " * 40, "unused"], store, budget=10)
+    assert res.outcome == "budget" and len(llm.calls) == 1

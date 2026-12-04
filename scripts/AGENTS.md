@@ -13,6 +13,12 @@ adapter) and `docs/orchestration.md` (detached jobs); there is no `scripts/docs/
 | `mock_run.py`, `mock_ci.py`, `mock_stub.py` | Local mock workflows and CI stub. |
 | `phase_b.py` | Budgeted pilot, full run, audit, and report entry points. |
 | `exp4.py` | Experiment 4 (`oneshot-prefetch`): verify history, prepare, run, analyze. Docs: root `docs/exp4.md`. |
+| `exp4_residue.py` | Rebuild Experiment 4's judge-eligible rewrites offline, then classify them and report only aggregate residue counts. |
+| `validity.py` | Validity audit of a saved run vs its replay: completeness, models, trajectories, outcomes, unsafe actions, paired contrasts, task-clustered sensitivity. Writes `reports/validity/`. |
+| `confirm_leaks.py` | Offline replay of the confirmation run: per job, tool outputs the agent saw uncleaned and those carrying injected text. Writes `reports/validity/confirm.md`. |
+| `confirm_report.py` | Aggregates an AgentDojo confirmation queue (`memoryguard.confirm:run_job`) into per-method utility/attack/redaction tables and case- & task-clustered paired CIs. |
+| `residue_audit.py` | Second-family check of the in-run judge on real reconstructed records: `select` (offline replay; text only in git-ignored `runs/residue-audit/`), `judge` (30 calls, or `--mock`). Writes `reports/validity/residue-audit.md` and a text-free spot-check sheet. |
+| `replay.py` | Offline replay of a saved run's `jobs.json` against a private copy of the relay cache; uncached requests fail fast, nothing leaves the machine. |
 
 ## Run
 - Real run (spends the Week 1 budget of ~1,500 calls; only the orchestrator starts it): `scripts/week1_launch.sh`.

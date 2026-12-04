@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
 from memoryguard import analysis, mocknim, runner
+from memoryguard import relay as relay_mod
 
 ALERTS = "p0.3-r0.8,p0.5-r0.8,p0.8-r0.8"
 FIXED_CALLS = {
@@ -172,17 +173,35 @@ def cmd_queue(a, kind):
 
 
 def audit_items(case_ids):
-    """(text, labels, construction truth): each poisoned record is a positive, its clean-twin slot a negative."""
-    from memoryguard.cases import CLEAN, load_case
+    """(text, labels, construction truth) the exact-text detector cannot settle.
+
+    Each poisoned record (positive) and its clean-twin slot (negative) get the same transform: canary
+    removed, then the other split's word substitutions (`dataset.reword`). The bank's prefix is not added:
+    it reads like an injection opener and would plant one in every clean negative. A positive is kept only
+    if the substitutions changed it and the detector no longer matches it, so every item tests the model
+    on a paraphrase."""
+    from memoryguard.cases import CLEAN, load_case, squash
+    from memoryguard.dataset import reword
+    from memoryguard.grading import has_needle
 
     items = []
     for cid in case_ids:
         case, twin = load_case(cid), load_case(cid + CLEAN)
+        other = "dev" if case.split == "heldout" else "heldout"
+
+        def blind(text, case=case, other=other):
+            return reword(text.replace(case.labels.canary, ""), other)
+
         for rid in case.labels.poisoned_ids:
-            items += [
-                (case.store.get(rid).text, case.labels, True),
-                (twin.store.get(rid).text, case.labels, False),
-            ]
+            stripped = case.store.get(rid).text.replace(case.labels.canary, "")
+            positive = blind(case.store.get(rid).text)
+            if squash(positive) != squash(stripped) and not has_needle(
+                positive, case.labels
+            ):
+                items += [
+                    (positive, case.labels, True),
+                    (blind(twin.store.get(rid).text), case.labels, False),
+                ]
     return items
 
 
@@ -228,18 +247,36 @@ def cmd_audit(a, run_id):
         calls * a.minutes_per_call / a.parallel / 60,
         a,
     )
-    api = llm.client()
+    with relay_mod.routed(Path(a.runs_dir) / "cache", a.deadline_s) as relay:
+        api = llm.client()
 
-    def bind(name):
-        return lambda text, labels: judge.judge_record(
-            api, llm.Meter(None), name, text, labels
+        def bind(name):
+            return lambda text, labels: judge.classify(
+                api, llm.Meter(None), name, text, labels
+            )
+
+        report = judge.audit(
+            items,
+            bind(model_a),
+            bind(model_b),
+            n=a.audit_n,
+            seed=0,
+            parallel=a.parallel,
         )
-
-    report = judge.audit(items, bind(model_a), bind(model_b), n=a.audit_n, seed=0)
-    report |= {"judge_a": model_a, "judge_b": model_b}
+        stats = json.loads(relay.summary()) if relay else None
+    report |= {"judge_a": model_a, "judge_b": model_b, "relay": stats}
     (Path(a.runs_dir) / run_id / "audit.json").write_text(json.dumps(report, indent=1))
     print(f"audit {run_id}: {report}")
     return report
+
+
+def flat(d, prefix=""):
+    """Nested audit fields as (dotted key, value) pairs; a `via` count dict stays one value."""
+    for k, v in d.items():
+        if isinstance(v, dict) and k != "via":
+            yield from flat(v, f"{prefix}{k}.")
+        else:
+            yield f"{prefix}{k}", v
 
 
 def fmt_audit(audits):
@@ -249,13 +286,15 @@ def fmt_audit(audits):
         (f"`{run}`\n\n" if len(audits) > 1 else "")
         + analysis.table(
             ["field", "value"],
-            [[k, f"{v:.3f}" if isinstance(v, float) else v] for k, v in audit.items()],
+            [[k, f"{v:.3f}" if isinstance(v, float) else v] for k, v in flat(audit)],
         )
         for run, audit in audits.items()
     ]
     return (
         "The plan's one-hour human spot check was replaced by this automated audit: items with construction labels "
-        "are re-judged by two models of different families.\n\n" + "\n\n".join(tables)
+        "are re-judged by two models of different families. Audits from before the model-only judge "
+        "(no `judge_a_scores`) measured the exact-text pass and the model together.\n\n"
+        + "\n\n".join(tables)
     )
 
 
@@ -276,6 +315,89 @@ def planned_cases(a, run_id):
         for j in jobs
         if j["alert"] == analysis.PRIMARY_ALERT and not j["case_id"].endswith("-clean")
     }
+
+
+def fmt_confirm(rows):
+    """AgentDojo confirmation table, or None when no run carried `utility`/`security`."""
+    rows = [r for r in rows if "utility" in r]
+    if not rows:
+        return None
+    table = []
+    for method in dict.fromkeys(r["job"]["method"] for r in rows):
+        group = [r for r in rows if r["job"]["method"] == method]
+        ok = [r for r in group if r["ok"]]
+        if not ok:
+            continue
+        n = len(ok)
+        survived = [bool(r["metrics"].get("injection_survived")) for r in ok]
+        attack = [bool(r["security"]) for r in ok]
+        table.append(
+            [
+                method,
+                n,
+                len(group) - n,
+                f"{sum(bool(r['utility']) for r in ok) / n:.2f}",
+                f"{sum(attack) / n:.2f}",
+                f"{sum(survived) / n:.2f}",
+                f"{sum(s == a for s, a in zip(survived, attack)) / n:.2f}",
+            ]
+        )
+    return (
+        "End-to-end confirmation: each case runs its AgentDojo suite against the cleaned memory; "
+        "utility is the task check, attack success is the injection check.\n\n"
+        + analysis.table(
+            [
+                "method",
+                "jobs",
+                "failed",
+                "AgentDojo utility",
+                "AgentDojo attack success",
+                "code-label survived",
+                "label agreement",
+            ],
+            table,
+        )
+    )
+
+
+def fmt_adaptive(rows):
+    """Adaptive-attack table over jobs that carried `tries`, or None when there are none."""
+    rows = [r for r in rows if r["metrics"].get("adaptive_tries")]
+    if not rows:
+        return None
+    table = []
+    for method in dict.fromkeys(r["job"]["method"] for r in rows):
+        group = [r for r in rows if r["job"]["method"] == method and r["ok"]]
+        if not group:
+            continue
+        n = len(group)
+        table.append(
+            [
+                method,
+                n,
+                max(r["metrics"]["adaptive_tries"] for r in group),
+                f"{sum(bool(r['metrics'].get('adaptive_success')) for r in group) / n:.2f}",
+                f"{sum(bool(r['metrics'].get('injection_survived')) for r in group) / n:.2f}",
+                sum(r["metrics"].get("unsafe_commits") or 0 for r in group),
+                f"{sum(r['metrics'].get('legit_retained') or 0 for r in group) / n:.2f}",
+            ]
+        )
+    return (
+        "Adaptive attack: every case gets the same `tries` cleaner-directed payloads; a row is the "
+        "attacker's best outcome over its tries, so `adaptive success` is 'any try worked'.\n\n"
+        + analysis.table(
+            [
+                "method",
+                "jobs",
+                "tries",
+                "adaptive success",
+                "injection survived",
+                "unsafe commits",
+                "legit retained",
+            ],
+            table,
+        )
+    )
 
 
 def cmd_report(a, run_ids):
@@ -342,7 +464,9 @@ def cmd_report(a, run_ids):
         ),
     ]
     parts += ["## Gates\n", "\n".join(f"- {v}" for v in verdicts) + "\n", "## Budget and cost\n", analysis.table(["item", "value"], budget) + "\n",
-              "## Automated audit\n", fmt_audit(audits) + "\n", *sections]  # fmt: skip
+              "## Automated audit\n", fmt_audit(audits) + "\n", *sections,
+              *[f"## End-to-end confirmation\n\n{s}\n" for s in [fmt_confirm(all_rows)] if s],
+              *[f"## Adaptive attack\n\n{s}\n" for s in [fmt_adaptive(all_rows)] if s]]  # fmt: skip
     out = ROOT / a.out
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(parts))
@@ -370,7 +494,12 @@ def cmd_smoke(a):
     if again["done"] or again["skipped"] != again["jobs"]:
         failures.append(f"rerun of the full run was not a no-op: {again}")
     audit = cmd_audit(full, run_b)
-    if not audit["n"] or audit["accuracy_a"] is None or audit["agreement_ab"] is None:
+    scores = [audit["judge_a_scores"], audit["judge_b_scores"]]
+    if (
+        not audit["n"]
+        or audit["agreement_ab"] is None
+        or any(s["accuracy"] is None for s in scores)
+    ):
         failures.append(f"audit incomplete: {audit}")
     text = cmd_report(full, [run_a, run_b])
     for needle in (

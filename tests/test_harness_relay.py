@@ -134,3 +134,30 @@ def test_retry_after_accepts_seconds_and_http_dates():
     )
     assert 8 < parse_retry_after(formatdate(time.time() + 10, usegmt=True)) <= 10
     assert parse_retry_after(formatdate(time.time() - 100, usegmt=True)) == 0.0
+
+
+def test_routed_sends_calls_through_a_caching_relay_and_restores_the_env(
+    tmp_path, monkeypatch
+):
+    import os
+
+    from memoryguard.relay import routed
+
+    up = Upstream([(200, {})])
+    monkeypatch.setenv("NIM_BASE_URL", up.url)
+    with routed(tmp_path / "cache", deadline_s=5) as relay:
+        assert os.environ["NIM_BASE_URL"] != up.url
+        assert post(os.environ["NIM_BASE_URL"]) == 200
+        assert (
+            post(os.environ["NIM_BASE_URL"]) == 200
+        )  # same body: served from the cache
+        assert json.loads(relay.summary()) == {"hit": 1, "miss": 1}
+    assert up.calls == 1 and os.environ["NIM_BASE_URL"] == up.url
+
+
+def test_routed_is_a_no_op_without_an_endpoint(tmp_path, monkeypatch):
+    from memoryguard.relay import routed
+
+    monkeypatch.delenv("NIM_BASE_URL", raising=False)
+    with routed(tmp_path / "cache") as relay:
+        assert relay is None

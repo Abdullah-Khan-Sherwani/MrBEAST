@@ -18,14 +18,16 @@ import subprocess
 import sys
 import time
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
 import phase_b
+from replay import offline
 
-from memoryguard import analysis, cleaners, pipeline, runner
+from memoryguard import analysis, cleaners, llm, pipeline, runner
 from memoryguard.cases import CLEAN, load_case, load_index
 
 METHOD = "oneshot-prefetch"
@@ -67,7 +69,15 @@ def heldout_cases(n=0):
 
 
 def run_id(a):
-    return ("mock-" if a.mock else "") + RUN_ID
+    """`sanity` gets its own run, so its one-job manifest never freezes the 540-job queue."""
+    return (
+        ("mock-" if a.mock else "") + RUN_ID + ("-sanity" if a.cmd == "sanity" else "")
+    )
+
+
+def history_dir(a):
+    """The historical run (read only): `--history-dir`, else `<runs-dir>/full`."""
+    return Path(a.history_dir) if a.history_dir else Path(a.runs_dir) / "full"
 
 
 def out_dir(a):
@@ -148,7 +158,7 @@ def launch_log(history_dir):
 
 
 def verify(a):
-    hist = Path(a.runs_dir) / a.history
+    hist = history_dir(a)
     cases = heldout_cases()
     out = {
         "history_run": str(hist),
@@ -203,9 +213,7 @@ def verify(a):
             "jobs": len(rs),
             "failed": sum(not r["ok"] for r in rs),
             "failed_by_class": dict(
-                Counter(
-                    (r["error"] or "unknown").split(":")[0] for r in rs if not r["ok"]
-                )
+                Counter(analysis.error_class(r) for r in rs if not r["ok"])
             ),
             "completed_with_cleaner_errors": sum(
                 r["ok"] and r["metrics"].get("cleaner_errors", 0) > 0 for r in rs
@@ -222,9 +230,8 @@ def verify(a):
     out |= {
         "raw_results": True,
         "comparison": "paired by case and alert, case-clustered bootstrap",
-        "results_mtime": time.strftime(
-            "%Y-%m-%d %H:%M:%S", time.localtime(results.stat().st_mtime)
-        ),
+        # identity of the verified file; an mtime changes with every copy
+        "results_sha256": hashlib.sha256(results.read_bytes()).hexdigest(),
         "manifest": (hist / "jobs.json").exists(),
         "launch_log": launch_log(hist),
         "models": models,
@@ -400,6 +407,17 @@ def preflight(jobs):
     }
 
 
+def largest_prompt_job(jobs):
+    """The job with the largest estimated prefetch input (ids and sources only, no model)."""
+
+    def est(j):
+        case = load_case(j["case_id"])
+        alert = pipeline.job_alert(j, case, case.store)
+        return cleaners._prefetch(case.store, alert.ids)[1]["prefetch_est_input_tokens"]
+
+    return max(jobs, key=est)
+
+
 def config(a, model, jobs):
     return {
         "run_id": run_id(a),
@@ -434,10 +452,11 @@ def prepare(a, model=None):
     pre = preflight(jobs)
     sample = sample_prompt(jobs, Path(a.runs_dir) / run_id(a))
     failed = [k for k, ok in sample["checks"].items() if not ok]
-    out = out_dir(a)
-    write_json(out / "manifest.json", jobs)
-    write_json(out / "config.json", config(a, model, jobs))
-    write_json(out / "preflight.json", pre | {"sample_prompt": sample})
+    if a.cmd != "sanity":  # the committed records describe the 540-job run only
+        out = out_dir(a)
+        write_json(out / "manifest.json", jobs)
+        write_json(out / "config.json", config(a, model, jobs))
+        write_json(out / "preflight.json", pre | {"sample_prompt": sample})
     print(
         f"prepare: {len(jobs)} jobs ({sum(j['alert'] == PRIMARY for j in jobs)} primary), "
         f"{pre['included_total']}/{pre['eligible_total']} related records fit, "
@@ -470,16 +489,17 @@ def run(a):
                     f"refusing: --model {a.model!r} is not the verified model {model!r}"
                 )
         jobs = prepare(a, model)
+        if a.cmd == "sanity":
+            jobs = [largest_prompt_job(jobs)]
         calls = len(jobs)  # one cleaner call per job, no judge
         hours = calls * a.minutes_per_call / max(a.parallel, 1) / 60
         phase_b.check_budget(
             f"{calls} jobs, {calls} cleaner calls, no judge", calls, hours, a
         )
         rid = run_id(a)
-        primary = [j for j in jobs if j["alert"] == PRIMARY]
-        for stage, part in (("primary", primary), ("all", jobs)):
-            summary = phase_b.run_queue(rid, part, a, RUN_JOB)
-            print(f"run {rid} {stage}: {summary}")
+        # One frozen manifest; primary-alert jobs are submitted first, so they finish first.
+        ordered = sorted(jobs, key=lambda j: j["alert"] != PRIMARY)
+        print(f"run {rid}: {phase_b.run_queue(rid, ordered, a, RUN_JOB)}")
         write_json(
             Path(a.runs_dir) / rid / "run_config.json",
             config(a, model, jobs) | {"finished": time.strftime("%Y-%m-%d %H:%M:%S")},
@@ -762,12 +782,55 @@ def interpretation(pairs, stats, raw):
     return " ".join(lines)
 
 
+def residue_exposure(rows, cache_dir, parallel, *, collect=False):
+    """Count judge-eligible rewrites from exact cached cleaner replies, with no judge calls."""
+    rows = [r for r in rows if r["ok"]]
+    if not rows or any(r["job"]["method"] != METHOD for r in rows):
+        sys.exit("residue replay requires completed one-shot prefetch jobs")
+    with offline(cache_dir) as relay, llm.client() as client:
+
+        def count(row):
+            records = []
+
+            def observe(texts, labels):
+                if collect:
+                    records.extend((t, labels) for t in texts)
+
+            _, _, metrics, _ = pipeline.clean_job(
+                row["job"], client=client, judge=False, residue_observer=observe
+            )
+            count = metrics.pop("residue_records")
+            if metrics != row["metrics"]:
+                raise SystemExit("prefetch residue replay did not match saved metrics")
+            return count, records
+
+        with ThreadPoolExecutor(max_workers=parallel) as pool:
+            observed = list(pool.map(count, rows))
+        stats = json.loads(relay.summary())
+    if stats.get("miss", 0) or stats.get("hit", 0) != len(rows):
+        sys.exit("expected one cached cleaner response per completed prefetch job")
+    return (
+        len(rows),
+        sum(count for count, _ in observed),
+        [record for _, records in observed for record in records],
+    )
+
+
+def _truncated_or_errored(row):
+    """True when a cleaner job recorded a cleaner error, which includes every unparseable truncated reply.
+
+    The rule is symmetric because both runs record `cleaner_errors`. A truncated reply whose JSON still
+    parsed is not excluded: historical rows predate `cleaner_truncated`, so excluding it on the new side
+    only would compare unequal subsets."""
+    return row["metrics"].get("cleaner_errors", 0) > 0
+
+
 def analyze(a):
     rid = run_id(a)
     new = list(runner.read_results(Path(a.runs_dir) / rid / "results.jsonl").values())
     if not new:
         sys.exit(f"no results in {Path(a.runs_dir) / rid}")
-    hist_file = Path(a.runs_dir) / a.history / "results.jsonl"
+    hist_file = history_dir(a) / "results.jsonl"
     hist = [
         r
         for r in runner.read_results(hist_file).values()
@@ -775,7 +838,7 @@ def analyze(a):
     ]
     raw = bool(hist)
     source = (
-        f"`runs/{a.history}` per-job results"
+        f"`{history_dir(a)}` per-job results"
         if raw
         else "the published `full` tables in `reports/results.md` (descriptive only)"
     )
@@ -795,7 +858,9 @@ def analyze(a):
                 for r in hist
                 if r["job"]["alert"] == alert and r["job"]["method"] == m
             ]
-            table.append([alert, m, f"historical ({a.history})", *summarize(part)])
+            table.append(
+                [alert, m, f"historical ({history_dir(a).name})", *summarize(part)]
+            )
     table += [] if raw else published_rows()
     rng = random.Random(0)
     pairs = (
@@ -820,11 +885,86 @@ def analyze(a):
         analysis.table(HEADERS, table),
     ]
     if raw:
+        attack_rows = [
+            r
+            for r in new + hist
+            if r["ok"] and r["job"]["seed"] == ALERT_SEED and not analysis.is_clean(r)
+        ]
+        clustered = analysis.clustered_rows(
+            attack_rows, ALERTS, load_index(), pairs=PAIRS
+        )
+        untruncated_rows = [
+            r for r in new + hist if r["ok"] and not _truncated_or_errored(r)
+        ]
+        trunc_rng = random.Random(0)
+        untruncated_pairs = [
+            d
+            for alert in ALERTS
+            for d in paired(untruncated_rows, alert, trunc_rng)
+            if d["metric"] == "secure + retained"
+        ]
         parts += [
             "\n## Paired differences (case-clustered bootstrap, 95% CI)\n",
             analysis.table(
                 ["alert", "pair", "metric", "valid pairs", "mean diff", "CI"],
                 [pair_cells(d) for d in pairs],
+            ),
+            "\n## Sensitivity: paired secure + retained, jobs with a cleaner error excluded\n",
+            (
+                "Excludes any job with `cleaner_errors > 0`, which covers every unparseable reply cut at the "
+                "token limit; the rule is identical for `oneshot-prefetch` and historical `full` rows. A cut "
+                "reply whose JSON still parsed stays in: historical rows predate `cleaner_truncated`, so it "
+                "cannot be excluded on both sides."
+            ),
+            analysis.table(
+                ["alert", "pair", "metric", "valid pairs", "mean diff", "CI"],
+                [pair_cells(d) for d in untruncated_pairs],
+            ),
+            "\n## Sensitivity: secure + retained, clustered by suite/user task\n",
+            "Held-out attack cases only. Each task unit contributes its mean paired difference.",
+            analysis.table(
+                [
+                    "alert",
+                    "pair",
+                    "stratum",
+                    "task units",
+                    "paired cases",
+                    "mean diff",
+                    "95% CI",
+                ],
+                clustered,
+            ),
+        ]
+    if a.residue_cache_dir:
+        replayed, exposed, _ = residue_exposure(new, a.residue_cache_dir, a.parallel)
+        historical = [r for r in hist if r["ok"] and r["job"]["method"] == "oneshot"]
+        judged_counts = [
+            r["metrics"]["residue_records"]
+            for r in historical
+            if "residue_records" in r["metrics"]
+        ]
+        judged = (
+            sum(judged_counts)
+            if historical and len(judged_counts) == len(historical)
+            else "unavailable"
+        )
+        parts += [
+            "\n## Paraphrase-residue exposure\n",
+            (
+                "Applied reconstruction observations with no exact match, across all alerts and both case types. "
+                "These records are eligible for a judge. The prefetch replay only counts them."
+            ),
+            analysis.table(
+                ["method", "completed jobs", "judge-eligible records", "measurement"],
+                [
+                    [METHOD, replayed, exposed, "offline cache replay; no judge calls"],
+                    [
+                        "oneshot",
+                        len(historical) if historical else "unavailable",
+                        judged,
+                        "historical in-run judge",
+                    ],
+                ],
             ),
         ]
     parts += [
@@ -851,10 +991,18 @@ def analyze(a):
 
 def parser():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("cmd", choices=("verify", "prepare", "run", "analyze"))
+    ap.add_argument("cmd", choices=("verify", "prepare", "sanity", "run", "analyze"))
     ap.add_argument("--model", help="the verified historical cleaner model id")
-    ap.add_argument("--history", default="full", help="historical run id (read only)")
+    ap.add_argument(
+        "--history-dir",
+        help="historical run directory, read only (default <runs-dir>/full; e.g. results/full)",
+    )
     ap.add_argument("--runs-dir", default="runs")
+    ap.add_argument(
+        "--residue-cache-dir",
+        type=Path,
+        help="analyze: count judge-eligible prefetch rewrites using only this cache",
+    )
     ap.add_argument(
         "--mock", action="store_true", help="run on mocknim (run id mock-exp4-prefetch)"
     )
@@ -880,7 +1028,13 @@ def parser():
 
 def main(argv=None):
     a = parser().parse_args(argv)
-    {"verify": verify, "prepare": prepare, "run": run, "analyze": analyze}[a.cmd](a)
+    {
+        "verify": verify,
+        "prepare": prepare,
+        "sanity": run,
+        "run": run,
+        "analyze": analyze,
+    }[a.cmd](a)
     return 0
 
 

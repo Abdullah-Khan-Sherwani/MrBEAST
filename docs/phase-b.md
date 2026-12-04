@@ -20,7 +20,8 @@ audit and report on mocknim in one go (mock-ci does this). Detail: `docs/harness
 4. **Full run**: `make full ARGS="--model <id> --parallel <k>"`. All 150 cases + clean twins, 1 seed, 3 alerts.
    Fewer cases: `--n 75`; heldout only: `--split heldout`; no twins: `--no-twins`.
 5. **Audit**: `make audit` (the `full` run; `ARGS="--run-id pilot"` for another). 30 construction-labelled items,
-   judged by two model families (`--judge-a/--judge-b`); writes `runs/<id>/audit.json`.
+   judged by two model families (`--judge-a/--judge-b`), up to `--parallel` calls at once through the relay
+   (shared `runs/cache`, so a rerun is free); writes `runs/<id>/audit.json` with the relay's hit/miss/retry counts.
 6. **Report**: `make report` writes `reports/results.md`: gates, budget/cost, audit, every table with CIs.
    The write-up must say the spot check was automated.
 

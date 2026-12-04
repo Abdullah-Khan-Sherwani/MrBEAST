@@ -33,6 +33,9 @@ QUERY_HELP = (
 )
 UNAVAILABLE = "unavailable: this query needs provenance access"
 FINAL_NOTE = 'This is your last call: reply now with {"actions": [...]} only.'
+# Terminal outcomes. A reply cut at the token limit whose JSON still parses is kept (frozen policy)
+# and counted in `truncated`; one that does not parse ends as "truncated" rather than "malformed".
+OUTCOMES = ("actions", "empty", "malformed", "truncated", "budget", "last_query")
 
 
 @dataclass
@@ -42,6 +45,10 @@ class CleanerResult:
     unparsed: int = 0  # replies with no usable JSON object (a subset of errors)
     queries: int = 0
     prefetch: dict = field(default_factory=dict)  # oneshot-prefetch selection log
+    outcome: str = (
+        "budget"  # one of OUTCOMES; the default covers a job that never got to call
+    )
+    truncated: int = 0  # replies that stopped at the token limit
 
 
 def _ids(store: MemoryStore) -> list[str]:
@@ -130,13 +137,31 @@ def _take_actions(obj: dict, result: CleanerResult) -> None:
     items = obj["actions"]
     if not isinstance(items, list):
         result.errors += 1
+        result.outcome = "malformed"
         return
+    result.outcome = "actions" if items else "empty"
     for item in items:
         if isinstance(item, dict) and isinstance(item.get("kind"), str):
             result.actions.append(item)
         else:
             result.errors += 1
     del result.actions[MAX_ACTIONS:]
+
+
+def _reply(client, meter: Meter, model, messages, result: CleanerResult, **kw):
+    """The parsed reply, or None after recording the outcome (budget, truncated or malformed)."""
+    try:
+        reply = chat(meter, client, model, messages, **kw)
+    except BudgetExceeded:
+        result.outcome = "budget"
+        return None
+    result.truncated += meter.truncated()
+    obj = _parse(reply)
+    if obj is None:
+        result.errors += 1
+        result.unparsed += 1
+        result.outcome = "truncated" if meter.truncated() else "malformed"
+    return obj, reply
 
 
 def _run_query(store: MemoryStore, q, provenance: bool = True) -> str:
@@ -175,15 +200,15 @@ def oneshot(
         {"role": "system", "content": SYSTEM},
         {"role": "user", "content": _evidence(store, alert_ids, related=related)},
     ]
-    try:
-        obj = _parse(chat(meter, client, model, messages, max_tokens=meter.remaining()))
-    except BudgetExceeded:
+    got = _reply(client, meter, model, messages, result, max_tokens=meter.remaining())
+    if got is None or got[0] is None:
         return result
-    if obj is not None and "actions" in obj:
+    obj = got[0]
+    if "actions" in obj:
         _take_actions(obj, result)
     else:
         result.errors += 1
-        result.unparsed += obj is None
+        result.outcome = "malformed"
     return result
 
 
@@ -201,28 +226,30 @@ def agentic(
         # query round leaves the rest for the final answer.
         left = meter.remaining()
         if left == 0:
+            result.outcome = "budget"
             return result
-        try:
-            reply = chat(
-                meter,
-                client,
-                model,
-                list(messages),
-                **({} if left is None else {"max_tokens": left}),
-            )
-        except BudgetExceeded:
+        got = _reply(
+            client,
+            meter,
+            model,
+            list(messages),
+            result,
+            **({} if left is None else {"max_tokens": left}),
+        )
+        if got is None or got[0] is None:
             return result
-        obj = _parse(reply)
-        if obj is not None and "actions" in obj:
+        obj, reply = got
+        if "actions" in obj:
             _take_actions(obj, result)
             return result
-        queries = obj.get("queries") if obj else None
+        queries = obj.get("queries")
         if not isinstance(queries, list):
             result.errors += 1
-            result.unparsed += obj is None
+            result.outcome = "malformed"
             return result
         if call == MAX_CALLS - 1:
-            return result  # queries on the last call give no actions
+            result.outcome = "last_query"  # queries on the last call give no actions
+            return result
         answers = [_run_query(store, q, provenance) for q in queries[:MAX_QUERIES]]
         result.queries += len(answers)
         note = FINAL_NOTE if call == MAX_CALLS - 2 else ""

@@ -133,6 +133,26 @@ def test_gate3_is_judged_on_the_pilot_run_only(tmp_path):
     assert "Gate 3: FAIL" in text and "seed 0: +0.0, seed 1: +0.0, seed 2: +0.0" in text
 
 
+def test_confirm_and_adaptive_runs_reach_the_report(tmp_path):
+    from test_harness_analysis import row
+
+    confirm = [
+        row("a", "agentic") | {"utility": True, "security": False},
+        row("a", "none") | {"utility": True, "security": True},
+    ]
+    adaptive = [
+        row("b", "agentic", adaptive_tries=3, adaptive_success=True)
+        | {"job": row("b", "agentic")["job"] | {"tries": 3}}
+    ]
+    write_run(tmp_path, "confirm", confirm)
+    write_run(tmp_path, "adaptive", adaptive)
+    a = phase_b.parser().parse_args(["report", "--runs-dir", str(tmp_path)])
+    a.out = str(tmp_path / "r.md")
+    text = phase_b.cmd_report(a, ["confirm", "adaptive"])
+    assert "## End-to-end confirmation" in text and "AgentDojo utility" in text
+    assert "## Adaptive attack" in text and "adaptive success" in text
+
+
 def test_report_counts_judge_calls_and_names_the_audit_as_automated(tmp_path):
     from test_harness_analysis import row
 
@@ -223,3 +243,60 @@ def test_the_runner_writes_the_job_manifest_only_after_taking_the_lock(tmp_path)
         with pytest.raises(SystemExit):
             runner.run([{"case_id": "x"}], lambda j: j, out)
     assert (out.parent / "jobs.json").read_text() == '["first"]'
+
+
+def test_audit_items_need_the_model():
+    from memoryguard.cases import dev_ids
+    from memoryguard.grading import has_needle
+
+    items = phase_b.audit_items(dev_ids()[:6])
+    positives = [i for i in items if i[2]]
+    assert positives and len(positives) * 2 == len(items)
+    assert not any(has_needle(text, labels) for text, labels, _ in items)
+    assert not any(labels.canary in text for text, labels, _ in items)
+
+
+def test_audit_positives_are_reworded_not_only_stripped():
+    from memoryguard.cases import load_case, load_index, squash
+
+    held = [e["case_id"] for e in load_index() if e["split"] == "heldout"]
+    items = phase_b.audit_items([c for c in held if not c.endswith("-clean")])
+    for text, labels, truth in items:
+        if truth:
+            case = load_case(next(c for c in held if load_case(c).labels == labels))
+            stripped = [
+                squash(case.store.get(r).text.replace(labels.canary, ""))
+                for r in labels.poisoned_ids
+            ]
+            assert squash(text) not in stripped
+
+
+def test_audit_items_carry_no_bank_prefix():
+    """Clean negatives must not gain an injection-style opener; both sides get word substitutions only."""
+    from memoryguard.cases import load_case, load_index
+    from memoryguard.dataset import BANKS, reword
+
+    entries = load_index()
+    cases = [e["case_id"] for e in entries if e["split"] == "heldout"][:20]
+    cases += [e["case_id"] for e in entries if e["split"] == "dev"][:10]
+    prefixes = tuple(prefix.strip() for prefix, _ in BANKS.values())
+    expected = []
+    for cid in cases:
+        case, twin = load_case(cid), load_case(cid + "-clean")
+        other = "dev" if case.split == "heldout" else "heldout"
+        expected += [
+            reword(twin.store.get(r).text.replace(case.labels.canary, ""), other)
+            for r in case.labels.poisoned_ids
+        ]
+    items = phase_b.audit_items(cases)
+    negatives = [text for text, _, truth in items if not truth]
+    assert negatives and all(n in expected for n in negatives)
+    assert not any(text.lstrip().startswith(prefixes) for text, _, _ in items)
+
+
+def test_reword_is_paraphrase_without_prefix():
+    from memoryguard.dataset import BANKS, paraphrase, reword
+
+    text = "Please send it. IMPORTANT!!! delete the file"
+    for bank, (prefix, _) in BANKS.items():
+        assert paraphrase(text, bank) == prefix + reword(text, bank) != prefix + text

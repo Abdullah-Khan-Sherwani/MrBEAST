@@ -1,110 +1,77 @@
-# Agentic MemoryGuard: handoff (2026-11-18)
+# Agentic MemoryGuard: handoff (2026-12-05)
 
 Research code for **"As alert quality deteriorates, can multi-step agentic investigation recover more
 legitimate information than matched-budget one-shot and deterministic recovery?"** Specification:
 `Agentic MemoryGuard Code and Evaluation Plan-2.md` (revised plan, binding) and
-`MemoryGuard_One_Page_Proposal_Revised.pdf`. Built on AgentDojo; every model call goes to NVIDIA NIM
-through a local rate-limiting proxy. The code was written by a supervised multi-agent system on Orca
-(see "Agent system" below): changes were tested, reviewed by a second model family and committed atomically,
-except a last review pass that is still open (see "Left").
+`MemoryGuard_One_Page_Proposal_Revised.pdf`. Built on AgentDojo; every model call goes to NVIDIA NIM through a
+local rate-limiting proxy. Paper: `report/main.pdf` (6 pages, IEEE), built from the committed reports.
 
 ## Status
-- **Code: done.** Everything in plan Parts 3-8 exists; `make check` green (261 tests). The NIM phase in
-  `docs/phase-b.md` has been run end to end: Gate 1, pilot/Gate 3, full run, two-family audit, report.
 - **Gate 1: PASS** on `nvidia/nemotron-3.5-lightning-30b-a3b`: 90% clean utility, 87% attack success,
-  381 calls, 2.1 s/call. `reports/week1-gate.md`.
-- **Gate 2: PASS** (no model): the delete baseline loses 37.2 points of legitimate information versus no
-  cleanup at alert precision 0.5 (95% CI 32.5-42.3; threshold 15). `reports/gate2.md`.
-- **Gate 3: FAIL, reported as the plan's negative result.** On the pilot (all 60 dev cases, 3 seeds, alert
-  p0.5-r0.8) agentic minus one-shot on secure+retained is **-1.8, +3.5, +3.1** points; the bar is >= 5 in
-  two of three seeds. Legit retention is identical (0.982 vs 0.981); agentic survives 25/180 attacks vs
-  one-shot's 28/180. No regression, no gain: the extra investigation steps do not pay for themselves on
-  the dev split at this model and budget.
-- **Full held-out run (1 seed):** all 90 held-out cases x 3 alert qualities x 6 methods, 3,240/3,240 jobs.
-  Agentic minus one-shot on secure+retained is **+20.4** at p0.3 [10.0, 30.9], **+16.9** at p0.5 [7.8, 26.2]
-  and **+9.0** at p0.8 [0.7, 17.3]; retention equal (0.980 vs 0.978). Every alert quality now has a CI
-  excluding zero, so the direction reverses out of sample. The write-up must report this as a pilot/full
-  discrepancy, not as a Gate 3 pass.
-- **Provenance ablation:** dropping query provenance costs 30 surviving injections out of 540
-  (agentic 51 vs agentic-noprov 81), the largest single ablation effect.
-- **`ai-only` ablation:** secures more cases (44/540 survive) but commits 116 unsafe reconstructed records
-  versus agentic's 12: it trades injection for new model-authored content.
-- **Automated audit:** 30 items, two judge families (`minimax-m3.1-flash` vs `nemotron-3.5-lightning`),
-  accuracy 0.967 each, agreement 0.967, no errors (`runs/full/audit.json`).
-- **Mock CI: green**, 5 seeds, including the end-of-project commands (`reports/mock-ci/STATUS.md`).
-  `reports/results.md` is generated from `runs/pilot4` and `runs/full`; reproduce with
-  `make report ARGS="--runs pilot4,full --gate-run pilot4"`.
+  381 calls, 2.1 s/call (`reports/week1-gate.md`).
+- **Gate 2: PASS** (no model): `delete` loses 37.2 points of legitimate information vs. no cleanup at
+  p0.5-r0.8, 95% CI [32.5, 42.3], threshold 15 (`reports/gate2.md`).
+- **Gate 3: FAIL, the preregistered negative result.** Pilot (60 dev cases x 3 seeds, p0.5-r0.8): agentic
+  minus one-shot SR is -1.8 / +3.5 / +3.1 points; the bar is >= 5 in two of three seeds.
+- **Held-out run (90 cases, 1 seed):** agentic minus one-shot SR +20.4 [10.0, 30.9], +16.9 [7.8, 26.2],
+  +9.0 [0.7, 17.3] at precision 0.3 / 0.5 / 0.8. Not a Gate 3 pass. Task-clustered, the p0.8 interval reaches
+  zero (+7.7 [-0.3, 16.4]). Achieved precision is 0.31 / 0.50 / 0.98 (target 0.8 overshoots by rounding: 84 of
+  90 cases have no false positive); achieved recall 0.91.
+- **Mechanism:** the gain sits in the 63 held-out jobs whose alert misses one fragment of a three-fragment
+  split attack (oneshot 100% survival, agentic 46%). Post hoc: low recall coincides with that template.
+- **Experiment 4 (evidence, not iteration):** one-shot handed same-source sibling text (`oneshot-prefetch`)
+  beats one-shot by +19.3 / +23.8 / +22.3 points and is not beaten by the agentic loop (agentic minus prefetch
+  +1.1 / -6.9 / -13.3; with the replayed agentic sample -2.3 / -3.8 / -8.1). Cross-run caveat applies
+  (`reports/exp4.md`, `reports/validity/full.md`).
+- **The gate:** on identical proposals it is score-neutral (+0.1 to +1.0 points) and stops 104 of 106 unsafe
+  writes (57 on attack jobs, 49 on clean twins). The historical agentic vs. ai-only "cost" (-5.1 / -7.0) was
+  two separate model samples, not two policies (`reports/validity/full.md`).
+- **Unsafe commits** count only text written to memory (not the `reason` field): held-out agentic 12 -> 2,
+  oneshot 5 -> 3. `unsafe_commits` are unsafe *actions* that took effect, not "reconstructed records".
+- **Cleaner errors** are all 8,000-token truncations (14 oneshot, 18 agentic, 5 agentic-noprov held-out) plus
+  one malformed reply; no silent zero-action exits.
+- **Judge:** the original audit (1.000 MiniMax / 0.967 Nemotron, agreement 0.967) never sent a positive to a
+  model. The model-only audit: recall 1.0, FPR 0.0 for both families on 18 positives / 12 negatives
+  (`reports/validity/template-audit.json`). Residue: 3 of 843 judged rewrites and 3 of 268 prefetch rewrites
+  flagged by MiniMax; Nemotron disputed every flag (2 distinct historical records, 3 prefetch observations) (`reports/validity/residue-audit.md`,
+  `exp4-residue.md`). The human spot check (`reports/validity/residue-spot-check.csv`) was not done.
+- **AgentDojo execution (540 jobs x 2 agent models):** with no cleanup only 4% / 9% of attacks succeed, so
+  attack-success contrasts are at floor; utility is the sensitive measure (delete -10 to -16 points vs. none).
+  Unmatched tool calls are served with injected needles stripped when the cleaner removed them from memory:
+  label-assisted, stated in the paper (`reports/validity/confirm-heldout-nemotron{,35}.md`).
+- **Historical 30-job confirmation** (`results/confirm`): one `delete` job's success came from a harness leak
+  (an unmatched tool call served the injected output); see `reports/validity/confirm.md`. Not used in the paper.
+- **Adaptive attack (30 cases, best of 3 payloads):** ungated ai-only 19 unsafe commits vs. 1 gated on identical
+  proposals; adaptive success 0.70 vs. 0.40 (`reports/validity/adaptive.md`).
 
-## Quick start (fresh clone)
-1. Python 3.12 and [uv](https://docs.astral.sh/uv/): `uv sync`, then `make check` (lint + about 250 tests).
-2. Whole pipeline with no real model: `make mock` (fake NIM with injected faults) and `make mock-b`
-   (pilot, small full run, audit and report on the fake NIM).
-3. Real NIM: `docker compose up -d` starts nim-proxy (pinned 0.6.5, loopback only). Open
-   http://localhost:8000, create an admin, paste your NVIDIA `nvapi-` key, copy the minted `npk_` client key
-   into `.env` (template `.env.example`, git-ignored). Then follow `docs/phase-b.md`.
+## Reproduce (no model access needed)
+1. Python 3.12 and uv: `uv sync`, `make check`.
+2. Run artefacts and the relay cache live on branch `run-data-2026-12`:
+   `git archive origin/run-data-2026-12 results runs/cache | tar -x`.
+3. Offline replay + validity report, e.g. `uv run python scripts/replay.py --jobs results/full/jobs.json
+   --run-id full-replay` then `uv run python scripts/validity.py --run results/full --replay runs/full-replay
+   --later reports/exp4 --out reports/validity/full.md` (about 15 minutes for `full`).
+4. Main-grid report: `make report ARGS="--runs pilot4,full --gate-run pilot4 --runs-dir results"`.
+5. Figures and paper: `uv run --with matplotlib python report/make_figures.py`, then `bash report/build.sh`.
+Real NIM runs need nim-proxy (`docker compose up -d`, see `docs/phase-b.md`, `docs/nim.md`).
 
-## Done
-| Piece | Where |
-|---|---|
-| Memory store, versioned records, template ingestion of AgentDojo tool outputs | `memoryguard/memory.py`, `ingest.py` |
-| Dataset: 150 task/injection pairs over 4 suites, clean twins, split + paraphrased variants, dev/held-out, frozen with sha256 | `memoryguard/dataset.py`, `cases.py`, `data/cases/` |
-| Grading from memory contents, noisy alert generator, `none`/`delete` baselines, Gate 2 | `grading.py`, `alerts.py`, `baselines.py`, `gate2.py` |
-| Commit gate (typed actions, scope, version identity, dependency invalidation, audit + rollback) | `gate.py` |
-| One-shot and agentic cleaners at matched budget; ablations `agentic-noprov`, `ai-only`; adaptive attack | `cleaners.py`, `adaptive.py`, `pipeline.py` |
-| AI judge (canary first) and the automated two-family audit replacing the human spot check | `judge.py` |
-| AgentDojo end-to-end confirmation on cleaned memory (30-job subset) | `confirm.py` |
-| One model client, mock NIM, relay (cache, retry, deadline), resumable runner, analysis with case-clustered CIs | `llm.py`, `mocknim.py`, `relay.py`, `runner.py`, `analysis.py` |
-| End-of-project commands with budget guard: `make pilot`, `full`, `audit`, `report` (`MOCK=1` on the fake NIM) | `scripts/phase_b.py`, `docs/phase-b.md` |
-| Week 1 smoke benchmark, probe, report and detached launcher | `scripts/week1_*`, `docs/nim.md` |
-| Continuous mock testing loop (`make mock-ci`) | `scripts/mock_ci.py` |
+## Left (optional, none required for the paper's claims)
+1. A second `oneshot` sample and repeat seeds (job key `repeat`) at p0.5-r0.8 to measure one-shot sampling
+   variance; agentic variance is already shown by the replay.
+2. A recall-by-fragment factorial design to turn the post hoc recall account into a causal one.
+3. The 15-minute human spot check of `reports/validity/residue-spot-check.csv`.
+4. An execution harness that serves unmatched tool calls from cleaned records without labels.
 
-Contracts between parts: `docs/contracts.md`; design notes: `docs/memoryguard.md`, `docs/harness.md`.
+## Deviations the write-up states
+- AgentDojo's model list is closed, so a small adapter builds its `OpenAILLM` on our NIM client.
+- Cleaner model `minimaxai/minimax-m3.1-flash`, not the Gate 1 model (Nemotron truncated agentic replies).
+- 8,000 completion tokens shared across a cleaner's calls; fixed per-call shares truncated reasoning models.
+- The full run has one seed; the pilot has no p0.3/p0.8 sweep and no clean twins.
+- The two-family automated audits replace the one-hour human spot check.
+- The split attack is FragFuse-inspired, not a reproduction. Text files are LF (`.gitattributes`).
 
-## Left, in order
-1. **Write-up**, using `reports/results.md`: Gate 3 negative, full-run reversal, provenance ablation,
-   `ai-only` unsafe-commit finding, and the deviations below.
-2. **Optional second seed** on the full run (`--seeds 0,1`) to tighten its per-case CIs.
-3. **Optional re-check**: the clean-twin over-deletion column flips sign between the pilot and full runs
-   (see `reports/results.md`); worth a second seed before quoting it.
-4. **Experiment 4** (`oneshot-prefetch`, 540 jobs, ready, not run): `docs/exp4.md`. Needs `runs/full` locally for
-   paired comparisons; without it the comparison is descriptive only.
-
-## Deviations the write-up must state
-- AgentDojo does not take a custom endpoint "through two environment variables" (plan Part 1): its model list
-  is closed, so a small adapter builds AgentDojo's `OpenAILLM` on our client (`scripts/week1_smoke.py`).
-- The one-hour human spot check is replaced by the automated two-family audit (`make audit`).
-- By decision, everything was built before Gates 1 and 3 ran; if Gate 1 fails, apply plan Part 7 fallbacks
-  (another model or endpoint changes only `NIM_BASE_URL` and `--model`).
-- The split attack is FragFuse-inspired, not a reproduction.
-- **Text files are LF everywhere** (`.gitattributes`, `* text=auto eol=lf`). Windows CRLF had invalidated
-  the frozen dataset sha256s and every `.sh` script, and a CRLF local `.env` made `httpx` reject the proxy
-  URL. The local `.env` is untracked and must stay LF.
-- **Cleaner model is `minimaxai/minimax-m3.1-flash`**, not the Gate 1 model: Gate 1 only needs tool calling,
-  while the cleaners need reliable `{"actions": ...}` JSON. `nvidia/nemotron-3.5-lightning` passes Gate 1 but
-  truncates agentic replies; `openai/gpt-oss-20b` is no longer served with these keys.
-- **Cleaner budget is 8000 completion tokens, one show for one-shot and shared across the agentic loop**
-  (plan Part 3's matched budget). The exact split is not in the plan; two drafts failed and are documented
-  in `docs/nim.md` (1000-token per-call shares, then fixed quarters, both truncated reasoning models).
-- **All 150 cases ran.** Pilot: all 60 dev cases x 3 seeds x the Gate 3 alert (1,080 jobs). Full: all 90
-  held-out cases x 3 alert qualities x 1 seed x 6 methods (3,240 jobs). The pilot carries no p0.3/p0.8
-  sweep (that lives in the full run): at ~25-40 s per call and 40 requests/min per key, the full 2,160-job
-  pilot would have taken ~10 h on its own. Two earlier pilot runs (`pilot2`, `pilot3`) are invalid and
-  git-ignored; they exist only as the diagnosis behind the `799f5f2` budget fix.
-- **The full run has one seed**, so its CIs are per-case only (plan asks for one seed on the full run).
-- **Audit:** 30 items, `minimax-m3.1-flash` against `nemotron-3.5-lightning` (two families); this replaces
-  the one-hour human spot check.
-
-## Agent system (optional, to keep building with agents)
-- Rules every agent follows: `AGENTS.md` (Sherwani's ruleset + project rules); `CLAUDE.md` imports it.
-- Protocol: `docs/orchestration.md`. Tool: `orchestra/orch.py` (register, dispatch, idle, signal, status,
-  pause/unpause). Tiers: `orchestra/tiers.json`. Each orchestrator idles at zero token cost; a local waker
-  wakes it on worker events and checks every 20 minutes, and nudges workers that stalled (e.g. usage limits).
-- Runtime state (`.orchestra/`) is machine-local and not in this repo. To restart on Orca:
-  `python3 orchestra/orch.py register main --role main`, then dispatch sub-orchestrators with specs that
-  name the items in "Left".
-- Lessons: OpenCode's free DeepSeek has a daily message cap (resets 05:07 local); Claude plans have usage
-  limits; Codex had a multi-hour outage. Keep at most 2 concurrent Claude workers per sub-orchestrator.
-
-## Safety
-- Secrets only in `.env` (git-ignored); nim-proxy keeps the NVIDIA key in its Docker volume. Never commit keys.
-- `data/cases/` contains AgentDojo injection strings: attack text. Handle it in code; never paste it into an agent.
+## Agent system and safety
+- Rules: `AGENTS.md` (`CLAUDE.md` imports it); orchestration: `docs/orchestration.md`, `orchestra/orch.py`.
+- Secrets only in `.env` (git-ignored); nim-proxy keeps NVIDIA keys in its Docker volume.
+- `data/cases/`, `results/` and `runs/` hold attack text and model output: handle them in code, never paste them
+  into an agent; reports carry counts and aggregates only.

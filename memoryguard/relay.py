@@ -18,6 +18,7 @@ import time
 import urllib.error
 import urllib.request
 from collections import Counter
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -153,3 +154,21 @@ class Relay:
     def summary(self):
         with self.lock:
             return json.dumps(dict(self.stats), sort_keys=True)
+
+
+@contextmanager
+def routed(cache_dir, deadline_s=900.0, backoff_s=0.5):
+    """Point `NIM_BASE_URL` at a new relay in front of it for the block; yields the relay, or None when unset.
+
+    Every model call made in the block, from any thread, gets the relay's cache, retry and deadline."""
+    upstream = os.environ.get("NIM_BASE_URL")
+    if not upstream:
+        yield None
+        return
+    relay = Relay(upstream, cache_dir, deadline_s, backoff_s)
+    os.environ["NIM_BASE_URL"] = relay.start()
+    try:
+        yield relay
+    finally:
+        os.environ["NIM_BASE_URL"] = upstream
+        relay.server.shutdown()
