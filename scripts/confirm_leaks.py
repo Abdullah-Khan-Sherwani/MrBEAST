@@ -10,17 +10,13 @@ calls and those whose real output contains the case's injected text. Counts and 
 
 import argparse
 import json
-import os
-import shutil
 import sys
-import tempfile
 from pathlib import Path
 
-from replay import CLOSED
+from replay import offline
 
 from memoryguard import confirm, llm
 from memoryguard.cases import load_case
-from memoryguard.relay import Relay
 
 
 class CountingOutputs(confirm.CleanedOutputs):
@@ -93,14 +89,8 @@ def main(argv=None):
     rows = [
         json.loads(line) for line in Path(a.results).read_text().splitlines() if line
     ]
-    with tempfile.TemporaryDirectory() as tmp:
-        cache = Path(tmp) / "cache"
-        shutil.copytree(a.cache_dir, cache)
-        relay = Relay(CLOSED, cache, deadline_s=0.2, backoff_s=0.05)
-        os.environ["NIM_BASE_URL"] = relay.start()
-        os.environ["NIM_PROXY_API_KEY"] = "offline-replay"
+    with offline(a.cache_dir):
         traces = [trace(r) for r in rows]
-        relay.server.shutdown()
     traces.sort(key=lambda t: (t["case"], t["method"]))
     Path(a.out).write_text(report(traces, a.results))
     return 0

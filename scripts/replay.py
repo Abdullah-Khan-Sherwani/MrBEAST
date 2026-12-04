@@ -14,12 +14,36 @@ import os
 import shutil
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 from memoryguard import runner
 from memoryguard.relay import Relay
 
 CLOSED = "http://127.0.0.1:9/v1"  # discard port: connections are refused
+
+
+@contextmanager
+def offline(cache_dir):
+    """Point this process's NIM env at a relay that answers only from a private copy of `cache_dir`."""
+    saved = {k: os.environ.get(k) for k in ("NIM_BASE_URL", "NIM_PROXY_API_KEY")}
+    with tempfile.TemporaryDirectory() as tmp:
+        cache = Path(tmp) / "cache"
+        shutil.copytree(
+            cache_dir, cache
+        )  # a replay never adds to or overwrites the shared cache
+        relay = Relay(CLOSED, cache, deadline_s=0.2, backoff_s=0.05)
+        os.environ["NIM_BASE_URL"] = relay.start()
+        os.environ["NIM_PROXY_API_KEY"] = "offline-replay"
+        try:
+            yield relay
+        finally:
+            relay.server.shutdown()
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
 
 
 def main(argv=None):
@@ -31,13 +55,7 @@ def main(argv=None):
     ap.add_argument("--run-job", default="memoryguard.pipeline:run_job")
     ap.add_argument("--parallel", type=int, default=8)
     a = ap.parse_args(argv)
-    # A private copy: a replay can never add to or overwrite the shared cache.
-    with tempfile.TemporaryDirectory() as tmp:
-        cache = Path(tmp) / "cache"
-        shutil.copytree(a.cache_dir, cache)
-        relay = Relay(CLOSED, cache, deadline_s=0.2, backoff_s=0.05)
-        os.environ["NIM_BASE_URL"] = relay.start()
-        os.environ["NIM_PROXY_API_KEY"] = "offline-replay"
+    with offline(a.cache_dir) as relay:
         jobs = json.loads(Path(a.jobs).read_text())
         path = Path(a.runs_dir) / a.run_id / "results.jsonl"
         done, skipped, failed = runner.run(
