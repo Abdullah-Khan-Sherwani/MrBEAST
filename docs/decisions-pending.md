@@ -13,10 +13,12 @@ The count comes from the cache-only prefetch replay.
 
 On 2026-12-04, the project lead approved the 540-job held-out AgentDojo confirmation run
 (`confirm-heldout-nemotron`: 90 held-out cases x 6 methods at `p0.5-r0.8`, `seed=0`, cleaner
-`minimaxai/minimax-m3.1-flash`, AgentDojo base agent `nvidia/nemotron-3-super-120b-a12b`) under
-[issue #4](https://github.com/Abdullah-Khan-Sherwani/MrBEAST/issues/4), including up to 90 live
-MiniMax cleaner calls for `oneshot-prefetch` when run on a fresh machine whose `runs/cache` comes
-only from `origin/run-data-2026-12` (the other 5 methods hit `runs/cache` with 0 MiniMax calls).
+`minimaxai/minimax-m3.1-flash`, AgentDojo base agent `nvidia/nemotron-3-super-120b-a12b`, completed
+540/540 `ok` in `reports/validity/confirm-heldout-nemotron.md`) and the pinned Week 1 Gate 1 model
+confirmation (`confirm-heldout-nemotron35`: same 540-job grid with AgentDojo base agent
+`nvidia/nemotron-3.5-lightning-30b-a3b` -> `reports/validity/confirm-heldout-nemotron35.md`) under
+[issue #4](https://github.com/Abdullah-Khan-Sherwani/MrBEAST/issues/4). On the machine holding the
+full `runs/cache` (including Exp 4), all 6 methods make 0 live MiniMax cleaner calls.
 
 ## Findings the decisions depend on
 - **Separate model samples in the gate ablation.** `agentic` and `ai-only` send a byte-identical first request,
