@@ -48,3 +48,45 @@ def test_report_sections_trajectories_and_truncation_exclusion(tmp_path):
         "| replay, truncated jobs excluded | p0.5-r0.8 | agentic - oneshot | 5 | 0.500 |"
         in text
     )
+
+
+def test_report_includes_adaptive_table_when_adaptive_rows_present(tmp_path):
+    hist, rep = [], []
+    for i in range(4):
+        for method, h_ok, r_ok, h_uc, r_uc in (
+            ("agentic", True, False, 1, 0),
+            ("ai-only", True, True, 2, 2),
+        ):
+            base = {
+                "applied": 1,
+                "rejected": 0,
+                "adaptive_tries": 3,
+                "injection_survived": False,
+            }
+            hist.append(
+                row(
+                    f"c{i}",
+                    method,
+                    adaptive_success=h_ok,
+                    unsafe_commits=h_uc,
+                    **base,
+                )
+            )
+            rep.append(
+                row(
+                    f"c{i}",
+                    method,
+                    adaptive_success=r_ok,
+                    unsafe_commits=r_uc,
+                    cleaner_outcome="truncated"
+                    if (method == "agentic" and i == 0)
+                    else "actions",
+                    **(TELEMETRY | base),
+                )
+            )
+    write(tmp_path / "h", hist)
+    write(tmp_path / "r", rep)
+    text = validity.report(tmp_path / "h", tmp_path / "r")
+    assert "## Adaptive attack: historical vs replay" in text
+    assert "| agentic | 4 | 3 | 1.00 | 0.00 | 0.00 | 0.00 | 4 | 0 | 1 |" in text
+    assert "| ai-only | 4 | 3 | 1.00 | 1.00 | 0.00 | 0.00 | 8 | 8 | 0 |" in text

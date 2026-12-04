@@ -128,3 +128,49 @@ def test_mock_judge_writes_report_and_sheet_outside_reports(tmp_path, monkeypatc
     assert "mock/model-a" in out.read_text()
     assert len(list(cache.glob("*.json"))) == 2
     assert not (tmp_path / "cache").exists()
+
+
+def test_cmd_select_excludes_clean_twins(tmp_path, monkeypatch):
+    job, _ = first_job()
+    clean_job_dict = job | {"case_id": job["case_id"] + "-clean"}
+    hist = tmp_path / "hist"
+    hist.mkdir()
+    rows = [
+        {"job": job, "ok": True, "metrics": {"residue_records": 1, "residue_carry": 0}},
+        {
+            "job": clean_job_dict,
+            "ok": True,
+            "metrics": {"residue_records": 1, "residue_carry": 0},
+        },
+    ]
+    (hist / "results.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    seen_jobs = []
+    monkeypatch.setattr(
+        ra,
+        "offline",
+        lambda _cache: __import__("contextlib").nullcontext(
+            type("R", (), {"summary": lambda self: "{}"})()
+        ),
+    )
+    monkeypatch.setattr(ra.llm, "client", lambda: None)
+
+    def fake_capture(jobs, client, parallel=8):
+        seen_jobs.extend(jobs)
+        return [rec(job["case_id"], "clean rewrite", False)], 0
+
+    monkeypatch.setattr(ra, "capture", fake_capture)
+    a = ra.parser().parse_args(
+        [
+            "select",
+            "--history",
+            str(hist),
+            "--runs-dir",
+            str(tmp_path),
+            "--cache-dir",
+            str(tmp_path / "cache"),
+        ]
+    )
+    summary = ra.cmd_select(a)
+    assert seen_jobs == [job]
+    assert summary["cleaner_jobs"] == 1
+    assert summary["historical_residue_records"] == 1

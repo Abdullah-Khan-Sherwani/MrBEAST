@@ -90,7 +90,11 @@ def pick(records: list[dict], n: int, seed: int) -> list[dict]:
 
 
 def cmd_select(a) -> dict:
-    rows = runner.read_results(Path(a.history) / "results.jsonl").values()
+    rows = [
+        r
+        for r in runner.read_results(Path(a.history) / "results.jsonl").values()
+        if not analysis.is_clean(r)
+    ]
     jobs = [
         r["job"] for r in rows if r["ok"] and r["job"]["method"] in pipeline.CLEANERS
     ]

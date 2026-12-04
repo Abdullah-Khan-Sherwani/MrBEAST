@@ -816,6 +816,12 @@ def residue_exposure(rows, cache_dir, parallel, *, collect=False):
     )
 
 
+def _truncated_or_errored(row):
+    """True when a cleaner job was truncated or recorded a cleaner error (symmetric across runs)."""
+    m = row["metrics"]
+    return m.get("cleaner_outcome") == "truncated" or m.get("cleaner_errors", 0) > 0
+
+
 def analyze(a):
     rid = run_id(a)
     new = list(runner.read_results(Path(a.runs_dir) / rid / "results.jsonl").values())
@@ -884,11 +890,30 @@ def analyze(a):
         clustered = analysis.clustered_rows(
             attack_rows, ALERTS, load_index(), pairs=PAIRS
         )
+        untruncated_rows = [
+            r for r in new + hist if r["ok"] and not _truncated_or_errored(r)
+        ]
+        trunc_rng = random.Random(0)
+        untruncated_pairs = [
+            d
+            for alert in ALERTS
+            for d in paired(untruncated_rows, alert, trunc_rng)
+            if d["metric"] == "secure + retained"
+        ]
         parts += [
             "\n## Paired differences (case-clustered bootstrap, 95% CI)\n",
             analysis.table(
                 ["alert", "pair", "metric", "valid pairs", "mean diff", "CI"],
                 [pair_cells(d) for d in pairs],
+            ),
+            "\n## Sensitivity: paired secure + retained, truncated / errored cleaner jobs excluded\n",
+            (
+                "Excludes any job with `cleaner_outcome == 'truncated'` or `cleaner_errors > 0` "
+                "(identical rule for `oneshot-prefetch` and historical `full` rows)."
+            ),
+            analysis.table(
+                ["alert", "pair", "metric", "valid pairs", "mean diff", "CI"],
+                [pair_cells(d) for d in untruncated_pairs],
             ),
             "\n## Sensitivity: secure + retained, clustered by suite/user task\n",
             "Held-out attack cases only. Each task unit contributes its mean paired difference.",

@@ -224,6 +224,7 @@ def test_mock_run_then_analyze_pairs_with_history(tmp_path):
     text = exp4.analyze(a).read_text()
     assert "Paired differences" in text and "Gate 3: FAIL" in text
     assert "| p0.5-r0.8 | oneshot-prefetch - oneshot | secure + retained | 2 |" in text
+    assert "truncated / errored cleaner jobs excluded" in text
     sensitivity = text.split("clustered by suite/user task", 1)[1].split("\n## ", 1)[0]
     assert "| p0.5-r0.8 | oneshot-prefetch - oneshot | all |" in sensitivity
     assert "| p0.5-r0.8 | agentic - oneshot-prefetch | all |" in sensitivity
@@ -315,4 +316,46 @@ def test_sanity_runs_the_largest_prompt_job_apart_from_the_main_queue(tmp_path):
     assert (
         len(exp4.runner.read_results(tmp_path / "mock-exp4-prefetch" / "results.jsonl"))
         == 18
+    )
+
+
+def test_analyze_drops_truncated_prefetch_and_errored_history_in_sensitivity(tmp_path):
+    cases = exp4.heldout_cases()[:3]
+    new_rows = fake_history(cases, method="oneshot-prefetch")
+    hist_rows = fake_history(cases, method="oneshot") + fake_history(
+        cases, method="agentic"
+    )
+    for r in new_rows:
+        cut = r["job"]["case_id"] == cases[0]
+        r["metrics"] |= {
+            "alert_ids": [],
+            "prefetch_included_ids": [],
+            "prefetch_eligible_ids": [],
+            "prefetch_omitted_ids": [],
+            "cleaner_errors": int(cut),
+            "cleaner_unparsed": int(cut),
+            "cleaner_outcome": "truncated" if cut else "actions",
+            "injection_survived": cut,
+        }
+    for r in hist_rows:
+        err = r["job"]["method"] == "oneshot" and r["job"]["case_id"] == cases[1]
+        r["metrics"]["cleaner_errors"] = int(err)
+    write_rows(tmp_path / "mock-exp4-prefetch" / "results.jsonl", new_rows)
+    write_rows(tmp_path / "full" / "results.jsonl", hist_rows)
+    a = exp4.parser().parse_args(["analyze", "--mock", "--runs-dir", str(tmp_path)])
+    text = exp4.analyze(a).read_text()
+    trunc_sec = text.split("truncated / errored cleaner jobs excluded", 1)[1].split(
+        "\n## ", 1
+    )[0]
+    # cases[0] truncated in prefetch, cases[1] errored in oneshot -> 1 pair left for prefetch-oneshot, 2 for agentic-prefetch
+    assert (
+        "| p0.5-r0.8 | oneshot-prefetch - oneshot | secure + retained | 1 |"
+        in trunc_sec
+    )
+    assert (
+        "| p0.5-r0.8 | agentic - oneshot-prefetch | secure + retained | 2 |"
+        in trunc_sec
+    )
+    assert exp4._truncated_or_errored(
+        {"metrics": {"cleaner_outcome": "malformed", "cleaner_errors": 1}}
     )
