@@ -409,7 +409,12 @@ def cmd_smoke(a):
     if again["done"] or again["skipped"] != again["jobs"]:
         failures.append(f"rerun of the full run was not a no-op: {again}")
     audit = cmd_audit(full, run_b)
-    if not audit["n"] or audit["accuracy_a"] is None or audit["agreement_ab"] is None:
+    scores = [audit["judge_a_scores"], audit["judge_b_scores"]]
+    if (
+        not audit["n"]
+        or audit["agreement_ab"] is None
+        or any(s["accuracy"] is None for s in scores)
+    ):
         failures.append(f"audit incomplete: {audit}")
     text = cmd_report(full, [run_a, run_b])
     for needle in (
