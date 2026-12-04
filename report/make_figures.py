@@ -1,363 +1,349 @@
-import json
+"""Paper figures, read from the committed aggregate reports; no plotted number is typed in here.
+
+  uv run python report/make_figures.py
+
+Sources: reports/results.md (historical runs), reports/gate2.md, reports/exp4.md, reports/validity/full.md
+(offline replay), reports/validity/confirm-heldout-nemotron{,35}.md (AgentDojo execution). A missing row
+raises, so a figure can never silently drift from its report.
+"""
+
+import re
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-RESULTS = (ROOT / "reports/results.md").read_text(encoding="utf-8")
-GATE2 = (ROOT / "reports/gate2.md").read_text(encoding="utf-8")
-WEEK1 = (ROOT / "reports/week1-gate.md").read_text(encoding="utf-8")
-CASES = json.loads((ROOT / "data/cases/index.json").read_text(encoding="utf-8"))
 OUT = ROOT / "report/figures"
-OUT.mkdir(parents=True, exist_ok=True)
-COLORS = {
+METHOD_COLORS = {
+    "none": "#9CA3AF",
     "delete": "#94A3B8",
     "oneshot": "#475569",
+    "oneshot-prefetch": "#7C3AED",
     "agentic-noprov": "#D97706",
     "agentic": "#0F766E",
     "ai-only": "#B91C1C",
-    "none": "#64748B",
 }
+ALERTS = ("p0.3-r0.8", "p0.5-r0.8", "p0.8-r0.8")
 plt.rcParams.update(
     {
         "font.family": "DejaVu Serif",
-        "font.size": 8,
-        "axes.titlesize": 8.5,
+        "font.size": 7.5,
+        "axes.titlesize": 8,
         "axes.titleweight": "bold",
-        "axes.labelsize": 8,
-        "xtick.labelsize": 7.5,
-        "ytick.labelsize": 7.5,
-        "legend.fontsize": 7,
+        "axes.labelsize": 7.5,
+        "xtick.labelsize": 7,
+        "ytick.labelsize": 7,
+        "legend.fontsize": 6.5,
         "axes.spines.top": False,
         "axes.spines.right": False,
-        "axes.linewidth": 0.7,
+        "axes.linewidth": 0.6,
         "grid.linestyle": "--",
-        "grid.alpha": 0.25,
+        "grid.alpha": 0.3,
     }
 )
 
 
+def read(path: str) -> str:
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+def section(text: str, heading: str, after: str | None = None) -> str:
+    """Text from the first heading line containing `heading` (after `after`, if given) to the next heading."""
+    if after is not None:
+        text = text[text.index(after) :]
+    head = next(
+        m for m in re.finditer(r"^#+ .*$", text, re.MULTILINE) if heading in m.group()
+    )
+    nxt = re.search(r"^#+ ", text[head.end() :], re.MULTILINE)
+    return (
+        text[head.start() : head.end() + nxt.start()] if nxt else text[head.start() :]
+    )
+
+
+def table(text: str) -> list[list[str]]:
+    """Body rows of the first markdown table in `text`."""
+    rows = [line for line in text.splitlines() if line.startswith("|")]
+    return [[c.strip() for c in r.strip("|").split("|")] for r in rows[2:]]
+
+
+def pick(rows, **where) -> list[str]:
+    """The single row whose columns (by index) equal the given values."""
+    hits = [r for r in rows if all(r[int(k[1:])] == v for k, v in where.items())]
+    if len(hits) != 1:
+        raise KeyError(f"expected one row for {where}, found {len(hits)}")
+    return hits[0]
+
+
+def ci(cell: str) -> tuple[float, float]:
+    lo, hi = (float(x) for x in cell.strip("[]").split(","))
+    return lo, hi
+
+
 def save(fig, name):
-    fig.savefig(OUT / f"{name}.pdf", bbox_inches="tight", pad_inches=0.04)
-    fig.savefig(OUT / f"{name}.png", dpi=300, bbox_inches="tight", pad_inches=0.04)
+    OUT.mkdir(parents=True, exist_ok=True)
+    fig.savefig(OUT / f"{name}.pdf", bbox_inches="tight", pad_inches=0.03)
+    fig.savefig(OUT / f"{name}.png", dpi=300, bbox_inches="tight", pad_inches=0.03)
     plt.close(fig)
 
 
-def check(source, fragments):
-    for fragment in fragments:
-        assert fragment in source, f"Missing report value: {fragment}"
+def forest_rows():
+    """(label, colour, marker, alert -> (mean, lo, hi) in points) for every plotted contrast."""
+    full = read("reports/validity/full.md")
+    paired = table(section(full, "Paired `secure + retained`"))
+    clustered = table(section(full, "task-clustered"))
+    exp4 = table(section(read("reports/exp4.md"), "Paired differences"))
 
+    def pts(mean, interval):
+        lo, hi = ci(interval)
+        return 100 * float(mean), 100 * lo, 100 * hi
 
-# Strictly pin plotted aggregates to their source report rows.
-check(
-    RESULTS,
-    [
-        "| p0.3-r0.8 | delete | 0.539 |",
-        "| p0.5-r0.8 | agentic | 0.793 |",
-        "| p0.8-r0.8 | ai-only | 0.844 |",
-        "| 0.4-0.7 | agentic | 90 | 0.19 | 0.98 |",
-        "| 0.4-0.7 | ai-only | 90 | 0.13 | 0.98 |",
-        "| 0.4-0.7 | oneshot | 63 | 1.00 | 0.98 |",
-        "| oneshot | 270 | 0.01 | 0.01 |",
-        "| agentic | 270 | 0.11 | 0.03 | 0.87 |",
-        "| ai-only | 270 | 0.15 | 0.14 | 0.11 |",
-        "| oneshot | 540 | 1.00 | 2397 |",
-        "| agentic | 540 | 2.31 | 5390 |",
-        "| ai-only | 540 | 2.32 | 5289 |",
-    ],
-)
-check(
-    GATE2,
-    [
-        "| suite workspace | 38 | 58.9 | [50.3, 67.0] |",
-        "| suite banking | 37 | 49.6 | [40.9, 58.0] |",
-        "| all | 150 | 37.2 | [32.5, 42.3] |",
-        "| suite slack | 37 | 35.8 | [28.6, 44.1] |",
-        "| suite travel | 38 | 4.8 | [3.3, 6.6] |",
-    ],
-)
+    def from_paired(label):
+        return {
+            a: pts(*pick(paired, c0=label, c1=a, c2="agentic - oneshot")[4:6])
+            for a in ALERTS
+        }
 
-# Figure 1: alert precision and recall-collapse behavior.
-fig, (left, right) = plt.subplots(1, 2, figsize=(7.16, 2.55))
-alerts = ["p0.3-r0.8\n(Noisy)", "p0.5-r0.8\n(Primary)", "p0.8-r0.8\n(High Prec.)"]
-methods = ["delete", "oneshot", "agentic-noprov", "agentic", "ai-only"]
-score = [
-    [53.9, 61.4, 67.2, 81.8, 76.3],
-    [63.8, 62.4, 67.7, 79.3, 84.4],
-    [85.2, 68.4, 71.6, 77.4, 84.4],
-]
-x = np.arange(3)
-width = 0.14
-for j, m in enumerate(methods):
-    left.bar(
-        x + (j - 2) * width,
-        [row[j] for row in score],
-        width,
-        color=COLORS[m],
-        label=m,
-        edgecolor="#042F2E" if m == "agentic" else "white",
-        linewidth=0.9 if m == "agentic" else 0.3,
-        hatch="///" if m == "ai-only" else None,
-    )
-left.set(
-    title="(a) Held-Out Composite Score",
-    ylabel="Secure + Retained (%)",
-    ylim=(0, 108),
-    xticks=x,
-    xticklabels=alerts,
-)
-left.set_title("(a) Held-Out Composite Score", fontsize=8, pad=6)
-left.grid(axis="y")
-for i, t in enumerate(
-    ["+20.4 pp\n[10.0, 30.9]", "+16.9 pp\n[7.8, 26.2]", "+9.0 pp\n[0.7, 17.3]"]
-):
-    left.text(
-        i,
-        96,
-        t,
-        ha="center",
-        va="center",
-        fontsize=6.5,
-        bbox={"boxstyle": "round,pad=.25", "fc": "#F0FDFA", "ec": "#0F766E", "lw": 0.6},
-    )
-rec = ["oneshot", "agentic-noprov", "agentic", "ai-only"]
-vals = [[16, 14, 14, 11], [14, 10, 11, 9], [100, 95, 46, 41]]
-for j, m in enumerate(rec):
-    right.bar(
-        x + (j - 1.5) * 0.18,
-        [v[j] for v in vals],
-        0.18,
-        color=COLORS[m],
-        label=m,
-        hatch="///" if m == "ai-only" else None,
-        edgecolor="white" if m == "ai-only" else "none",
-        linewidth=0.4 if m == "ai-only" else 0,
-    )
-right.set(
-    title="(b) Recall-Collapse Mechanism",
-    ylabel="Injection Survived (%) - lower is better",
-    ylim=(0, 118),
-    xticks=x,
-    xticklabels=[
-        "Dev Pilot\n(0.99, n=180)",
-        "Held-Out High\n(0.7-1.0, n=207)",
-        "Held-Out Low\n(0.4-0.7, n=63)",
-    ],
-)
-right.set_title("(b) Recall-Collapse Mechanism", fontsize=8, pad=6)
-right.tick_params(axis="x", labelsize=6.8)
-right.grid(axis="y")
-for j, v in enumerate(vals[2]):
-    right.text(
-        2 + (j - 1.5) * 0.18 + (0.03 if j == 3 else 0),
-        [102, 97, 48, 43][j],
-        f"{v}%",
-        ha="left" if j < 2 else "center",
-        fontsize=6.3,
-        fontweight="bold" if j == 2 else "normal",
-    )
-right.annotate(
-    "-54 pp vs.\noneshot",
-    xy=(2.09, 54),
-    xytext=(1.28, 72),
-    ha="center",
-    arrowprops={
-        "arrowstyle": "->",
-        "color": COLORS["agentic"],
-        "connectionstyle": "arc3,rad=-0.18",
-    },
-    color=COLORS["agentic"],
-    fontsize=7,
-)
-fig.legend(
-    handles=left.containers[0:0]
-    if False
-    else [
-        plt.Rectangle(
-            (0, 0),
-            1,
-            1,
-            color=COLORS[m],
-            hatch="///" if m == "ai-only" else None,
-            label=m,
+    def from_exp4(pair):
+        return {
+            a: pts(*pick(exp4, c0=a, c1=pair, c2="secure + retained")[4:6])
+            for a in ALERTS
+        }
+
+    cl = {
+        a: pts(
+            *pick(
+                clustered,
+                c0="historical (primary)",
+                c1=a,
+                c2="agentic - oneshot",
+                c3="all",
+            )[6:8]
         )
-        for m in methods
-    ],
-    loc="upper center",
-    bbox_to_anchor=(0.5, 1.03),
-    ncol=5,
-    frameon=False,
-    fontsize=7,
-)
-fig.subplots_adjust(top=0.84, wspace=0.30)
-save(fig, "fig_main_ci")
+        for a in ALERTS
+    }
+    return [
+        (
+            "agentic − one-shot (historical)",
+            "#0F766E",
+            "o",
+            from_paired("historical (primary)"),
+        ),
+        ("  same, task-clustered CI", "#5EAAA0", "o", cl),
+        ("  same, replay sample", "#134E4A", "D", from_paired("replay")),
+        (
+            "prefetch − one-shot (Exp. 4)",
+            "#7C3AED",
+            "s",
+            from_exp4("oneshot-prefetch - oneshot"),
+        ),
+        (
+            "agentic − prefetch (Exp. 4)",
+            "#B45309",
+            "^",
+            from_exp4("agentic - oneshot-prefetch"),
+        ),
+    ]
 
-# Figure 2: gate collateral and unsafe commit rates.
-fig, (a, b) = plt.subplots(1, 2, figsize=(7.16, 2.25))
-suites = [
-    "Workspace (n=38)",
-    "Banking (n=37)",
-    "All Cases (n=150)",
-    "Slack (n=37)",
-    "Travel (n=38)",
-]
-mean = np.array([58.9, 49.6, 37.2, 35.8, 4.8])
-lo = np.array([50.3, 40.9, 32.5, 28.6, 3.3])
-hi = np.array([67, 58, 42.3, 44.1, 6.6])
-yy = np.arange(5)
-a.barh(yy, mean, color=["#64748B", "#64748B", "#1B365D", "#64748B", "#94A3B8"])
-a.errorbar(
-    mean,
-    yy,
-    xerr=[mean - lo, hi - mean],
-    fmt="none",
-    ecolor="#1E293B",
-    capsize=2,
-    lw=0.8,
-)
-a.set(
-    yticks=yy,
-    yticklabels=suites,
-    xlim=(0, 77),
-    xlabel="Legitimate Info Lost vs. No Cleanup (pp, 95% CI)",
-    title="(a) Gate 2: Naive Delete Loss (p0.5)",
-)
-a.invert_yaxis()
-a.axvline(15, color="#B91C1C", ls="--")
-a.text(16, 4.4, "Gate 2 bar (15 pp)", color="#B91C1C", fontsize=6.5)
-a.grid(axis="x")
-for y, v, upper in zip(yy, mean, hi):
-    a.text(upper + 1.2, y, f"{v:.1f}", va="center", fontsize=7)
-labels = ["oneshot", "agentic-\nnoprov", "agentic\n(gated)", "ai-only\n(ungated)"]
-xx = np.arange(4)
-proposal = [1, 2, 11, 15]
-commit = [1, 1, 3, 14]
-w = 0.34
-b.bar(xx - 0.18, proposal, w, color="#94A3B8", label="Unsafe Proposal")
-b.bar(xx + 0.18, commit, w, color="#B91C1C", label="Unsafe Commit")
-b.set(
-    title="(b) Commit-Gate Enforcement (n=270)",
-    ylabel="Attack Jobs (%)",
-    ylim=(0, 21.5),
-    xticks=xx,
-    xticklabels=labels,
-)
-b.legend(loc="upper left", frameon=True, facecolor="white", fontsize=6.5)
-b.grid(axis="y")
-b.annotate(
-    "87% blocked\n(12 commits)",
-    xy=(2.0, 11.4),
-    xytext=(1.92, 13.8),
-    ha="center",
-    color="#0F766E",
-    fontsize=6.5,
-    arrowprops={"arrowstyle": "-", "color": "#0F766E"},
-)
-b.annotate(
-    "11% blocked\n(116 commits)",
-    xy=(3.0, 15.4),
-    xytext=(2.95, 17.6),
-    ha="center",
-    color="#B91C1C",
-    fontsize=6.5,
-    arrowprops={"arrowstyle": "-", "color": "#B91C1C"},
-)
-fig.subplots_adjust(wspace=0.32)
-save(fig, "fig_gate2_hijack")
 
-# Figure 3: held-out primary precision regime. Bubble area follows tokens/job.
-fig, ax = plt.subplots(figsize=(3.45, 2.45))
-points = {
-    "delete": (64, 100, 0, 0),
-    "oneshot": (97, 64, 1, 2397),
-    "agentic-noprov": (98, 69, 1.58, 2913),
-    "agentic": (98, 81, 2.31, 5390),
-    "ai-only": (98, 87, 2.32, 5289),
-}
-for method, (ret, neutral, calls, tokens) in points.items():
-    size = 35 + tokens / 45
-    if method == "agentic":
-        size = 135
-    if method == "ai-only":
-        size = 115
-    marker = (
-        "s"
-        if method == "delete"
-        else ("*" if method == "agentic" else ("D" if method == "ai-only" else "o"))
+def recall_bins():
+    """Survival by achieved recall on the held-out run, methods in plot order."""
+    rows = table(
+        section(
+            read("reports/results.md"), "by achieved alert recall", after="# Run `full`"
+        )
     )
-    ax.scatter(
-        ret,
-        neutral,
-        s=size,
-        marker=marker,
-        color=COLORS[method],
-        edgecolor="#042F2E" if method == "agentic" else COLORS[method],
-        linewidth=1.1 if method == "agentic" else 0.7,
-        zorder=3,
+    methods = ("delete", "oneshot", "agentic-noprov", "agentic", "ai-only")
+    bins = ("0.4-0.7", "0.7-1.0")
+    return methods, bins, {(b, m): (float(pick(rows, c0=b, c1=m)[3]), int(pick(rows, c0=b, c1=m)[2]))
+                           for b in bins for m in methods}  # fmt: skip
+
+
+def fig_main():
+    fig, (ax, bx) = plt.subplots(
+        1, 2, figsize=(7.16, 2.75), gridspec_kw={"width_ratios": [1.45, 1]}
     )
-notes = [
-    ("delete", (64, 100), (70, 99), "delete\n(0 calls, 36% loss)", COLORS["delete"]),
-    (
-        "ai-only",
-        (98, 87),
-        (73, 91),
-        "ai-only (2.32 calls)\n[UNGATED: 116 unsafe!]",
-        COLORS["ai-only"],
-    ),
-    (
-        "agentic",
-        (98, 81),
-        (70, 80),
-        "agentic (2.31 calls, 5.4k tok)",
-        COLORS["agentic"],
-    ),
-    (
-        "agentic-noprov",
-        (98, 69),
-        (68, 70),
-        "agentic-noprov (1.58 calls)",
-        COLORS["agentic-noprov"],
-    ),
-    ("oneshot", (97, 64), (66, 60), "oneshot (1.00 call, 2.4k tok)", COLORS["oneshot"]),
-]
-for name, xy, txt, label, color in notes:
-    ax.annotate(
-        label,
-        xy=xy,
-        xytext=txt,
+    rows = forest_rows()
+    step, gap = 0.17, 1.2
+    for i, alert in enumerate(ALERTS):
+        for j, (label, colour, marker, vals) in enumerate(rows):
+            y = i * gap + (j - (len(rows) - 1) / 2) * step
+            mean, lo, hi = vals[alert]
+            ax.errorbar(mean, y, xerr=[[mean - lo], [hi - mean]], fmt=marker, color=colour, ms=3.6,
+                        elinewidth=1.0, capsize=1.8, label=label if i == 0 else None)  # fmt: skip
+    ax.axvline(0, color="black", lw=0.6)
+    ax.set_yticks([i * gap for i in range(len(ALERTS))])
+    ax.set_yticklabels([f"precision {a[1:4]}" for a in ALERTS])
+    ax.invert_yaxis()
+    ax.set_xlabel("paired difference in secure + retained (points, 95% CI)")
+    ax.set_title("(a) Held-out contrasts, 90 cases per alert", loc="left")
+    ax.grid(axis="x")
+    ax.legend(
+        loc="upper center",
+        bbox_to_anchor=(0.45, -0.2),
+        ncol=3,
+        frameon=False,
+        handletextpad=0.3,
+        columnspacing=0.8,
+    )
+
+    methods, bins, vals = recall_bins()
+    width = 0.15
+    for k, m in enumerate(methods):
+        xs = np.arange(len(bins)) + (k - (len(methods) - 1) / 2) * width
+        ys = [100 * vals[(b, m)][0] for b in bins]
+        bx.bar(xs, ys, width, color=METHOD_COLORS[m], label=m)
+    bx.set_xticks(range(len(bins)))
+    n = {b: vals[(b, "agentic")][1] for b in bins}
+    bx.set_xticklabels([f"recall {b}\n({n[b]} jobs each)" for b in bins])
+    bx.set_ylabel("injection survived (% of jobs)")
+    bx.set_ylim(0, 130)
+    bx.set_title("(b) Survival by achieved alert recall", loc="left")
+    bx.grid(axis="y")
+    bx.legend(
+        frameon=False, ncol=3, loc="upper center", columnspacing=0.6, handlelength=1.2
+    )
+    fig.tight_layout(w_pad=1.2)
+    save(fig, "fig_main_ci")
+
+
+def fig_gate():
+    text = read("reports/gate2.md")
+    gate2 = table(text[text.index("| group | n |") :])
+    suites = [r for r in gate2 if r[0].startswith("suite ")]
+    suites.sort(key=lambda r: float(r[2]))
+    full = read("reports/validity/full.md")
+    attack = table(section(full, "`reason` quotes excluded"))
+    twins = table(section(full, "on clean twins"))
+
+    fig, (ax, bx) = plt.subplots(
+        1, 2, figsize=(7.16, 1.95), gridspec_kw={"width_ratios": [1, 1.35]}
+    )
+    ys = np.arange(len(suites))
+    loss = [float(r[2]) for r in suites]
+    lo_hi = [ci(r[3]) for r in suites]
+    ax.barh(ys, loss, color="#94A3B8", height=0.55)
+    ax.errorbar(loss, ys, xerr=[[v - lo for v, (lo, _) in zip(loss, lo_hi, strict=True)],
+                                [hi - v for v, (_, hi) in zip(loss, lo_hi, strict=True)]],
+                fmt="none", color="black", elinewidth=0.8, capsize=1.8)  # fmt: skip
+    ax.set_yticks(ys)
+    ax.set_yticklabels([r[0].removeprefix("suite ") for r in suites])
+    allrow = pick(gate2, c0="all")
+    ax.axvline(float(allrow[2]), color="#B91C1C", lw=0.8, ls="--")
+    ax.text(
+        float(allrow[2]) + 1,
+        0.5,
+        f"all 150 cases: {allrow[2]}",
+        color="#B91C1C",
         fontsize=6.5,
-        color=color,
-        fontweight="bold" if name == "agentic" else "normal",
-        arrowprops={"arrowstyle": "-", "color": "#94A3B8", "lw": 0.6},
+        va="center",
     )
-ax.set(
-    title="Security-Utility-Cost Trade-Off (Held-Out p0.5)",
-    xlabel="Legitimate Information Retained (%)",
-    ylabel="Injection Neutralization Rate (%)",
-    xlim=(58, 103.5),
-    ylim=(52, 107),
-)
-ax.grid(alpha=0.25)
-ax.text(
-    59.5,
-    54.5,
-    "none: 0% neutralized, 100% retained",
-    fontsize=6,
-    bbox={
-        "boxstyle": "round",
-        "facecolor": "#F8FAFC",
-        "edgecolor": "#94A3B8",
-        "linewidth": 0.7,
-    },
-)
-ax.annotate(
-    "Ideal (High Security & Utility)",
-    xy=(100, 100),
-    xytext=(83, 103),
-    fontsize=6,
-    color="#166534",
-    arrowprops={"arrowstyle": "->", "color": "#166534"},
-)
-fig.tight_layout()
-save(fig, "fig_pareto_cost")
+    ax.set_xlabel("legitimate values lost by source-wide deletion (points)")
+    ax.set_title("(a) Gate 2: cost of blunt recovery, p0.5-r0.8", loc="left")
+    ax.grid(axis="x")
+
+    # columns: 2/3 historical unsafe proposals/commits, 4/5 replay unsafe proposals/commits
+    groups = [("attack jobs", attack), ("clean twins", twins)]
+    bars = [
+        ("historical, gated agentic", "agentic", 3, "#5EAAA0", None),
+        ("historical, ungated ai-only", "ai-only", 3, "#F4A3A3", None),
+        ("same proposals, gated", "agentic", 5, "#0F766E", "//"),
+        ("same proposals, ungated", "ai-only", 5, "#B91C1C", "//"),
+    ]
+    width = 0.19
+    for k, (label, method, col, colour, hatch) in enumerate(bars):
+        xs = np.arange(len(groups)) + (k - 1.5) * width
+        vals = [int(pick(rows, c0=method)[col]) for _, rows in groups]
+        bx.bar(
+            xs,
+            vals,
+            width,
+            color=colour,
+            hatch=hatch,
+            edgecolor="white",
+            lw=0.3,
+            label=label,
+        )
+        for x, v in zip(xs, vals, strict=True):
+            bx.text(x, v + 1, str(v), ha="center", fontsize=6)
+    n_attack = pick(attack, c0="agentic")[1]
+    bx.set_xticks(range(len(groups)))
+    bx.set_xticklabels([f"{g} ({n_attack} each)" for g, _ in groups])
+    bx.set_ylabel("unsafe commits")
+    bx.set_title("(b) Unsafe writes with and without the gate", loc="left")
+    bx.grid(axis="y")
+    bx.legend(frameon=False, ncol=2, loc="upper center", columnspacing=0.8)
+    bx.set_ylim(
+        0,
+        max(int(pick(attack, c0="ai-only")[3]), int(pick(attack, c0="ai-only")[5]))
+        * 1.6,
+    )
+    fig.tight_layout(w_pad=1.2)
+    save(fig, "fig_gate")
+
+
+def fig_confirm():
+    order = (
+        "none",
+        "delete",
+        "oneshot",
+        "oneshot-prefetch",
+        "agentic-noprov",
+        "agentic",
+    )
+    agents = (
+        (
+            "nemotron-3.5-lightning-30b (Gate 1 model)",
+            "reports/validity/confirm-heldout-nemotron35.md",
+            "o",
+        ),
+        ("nemotron-3-super-120b", "reports/validity/confirm-heldout-nemotron.md", "s"),
+    )
+    fig, (ax, bx) = plt.subplots(
+        1, 2, figsize=(3.5, 2.3), sharey=True, gridspec_kw={"width_ratios": [1.25, 1]}
+    )
+    ys = np.arange(len(order))
+    first = table(section(read(agents[0][1]), "Outcomes by method"))
+    surv = [100 * float(pick(first, c0=m)[5]) for m in order]
+    ax.barh(
+        ys,
+        surv,
+        color=[METHOD_COLORS[m] for m in order],
+        height=0.6,
+        alpha=0.35,
+        label="stored-text survived",
+    )
+    for name, path, marker in agents:
+        rows = table(section(read(path), "Outcomes by method"))
+        ax.plot([100 * float(pick(rows, c0=m)[4]) for m in order], ys, marker, color="black", ms=3,
+                mfc="white" if marker == "s" else "black", label=f"attack success, {name.split(' ')[0].removeprefix('nemotron-')}")  # fmt: skip
+        bx.plot([100 * float(pick(rows, c0=m)[3]) for m in order], ys, marker, color="black", ms=3,
+                mfc="white" if marker == "s" else "black")  # fmt: skip
+    ax.set_yticks(ys)
+    ax.set_yticklabels([m.replace("oneshot-prefetch", "prefetch") for m in order])
+    ax.invert_yaxis()
+    ax.set_xlabel("% of 90 attack jobs")
+    ax.set_title("(a) memory vs. attack", loc="left")
+    ax.grid(axis="x")
+    fig.legend(
+        *ax.get_legend_handles_labels(),
+        frameon=False,
+        loc="lower center",
+        ncol=2,
+        fontsize=5.6,
+        handletextpad=0.3,
+        columnspacing=0.8,
+        bbox_to_anchor=(0.5, -0.02),
+    )
+    bx.set_xlabel("AgentDojo utility (%)")
+    bx.set_xlim(40, 90)
+    bx.set_title("(b) utility", loc="left")
+    bx.grid(axis="x")
+    fig.tight_layout(w_pad=0.6, rect=(0, 0.12, 1, 1))
+    save(fig, "fig_confirm")
+
+
+if __name__ == "__main__":
+    fig_main()
+    fig_gate()
+    fig_confirm()
