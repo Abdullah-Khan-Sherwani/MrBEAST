@@ -100,7 +100,7 @@ AgentDojo end-to-end check (plan Part 5). `clean_job(job, *, client, root, judge
 loop with `CleanedOutputs` after `ToolsExecutor`: the model sees, per tool call (matched by function and exact
 args to the task's ground-truth outputs), the active cleaned records of that output joined by newlines (deleted
 vanish, reconstructed show new text, split-fragment extras join the first output of their source); unmatched
-calls keep the real output. The real tools still run, so `suite.run_task_with_pipeline` gives AgentDojo's
+calls keep the real output, injection included, so a cleaned method can still show security True (`scripts/confirm_leaks.py` counts these per job; `reports/validity/confirm.md`). The real tools still run, so `suite.run_task_with_pipeline` gives AgentDojo's
 `(utility, security)` (security True = injection succeeded); injections are the case's recorded fill.
 `subset_jobs(root, seed, model)` = 6 distinct dev poisoned cases (suites 2/2/1/1, seeded) x
 none, delete, oneshot, agentic, agentic-noprov at `p0.5-r0.8`, seed 0 = 30 jobs. `run_confirmation(job, *,

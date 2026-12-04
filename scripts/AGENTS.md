@@ -14,6 +14,7 @@ adapter) and `docs/orchestration.md` (detached jobs); there is no `scripts/docs/
 | `phase_b.py` | Budgeted pilot, full run, audit, and report entry points. |
 | `exp4.py` | Experiment 4 (`oneshot-prefetch`): verify history, prepare, run, analyze. Docs: root `docs/exp4.md`. |
 | `validity.py` | Validity audit of a saved run vs its replay: completeness, models, trajectories, outcomes, unsafe actions, paired contrasts, task-clustered sensitivity. Writes `reports/validity/`. |
+| `confirm_leaks.py` | Offline replay of the confirmation run: per job, tool outputs the agent saw uncleaned and those carrying injected text. Writes `reports/validity/confirm.md`. |
 | `replay.py` | Offline replay of a saved run's `jobs.json` against a private copy of the relay cache; uncached requests fail fast, nothing leaves the machine. |
 
 ## Run
