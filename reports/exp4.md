@@ -49,6 +49,18 @@ New jobs ran without the judge; their timing is cleaner-call seconds. Historical
 | p0.8-r0.8 | agentic - oneshot-prefetch | legit retained | 90 | 0.001 | [-0.009, 0.008] |
 | p0.8-r0.8 | agentic - oneshot-prefetch | twin legit deleted | 90 | -0.244 | [-0.389, -0.111] |
 
+## Sensitivity: paired secure + retained, truncated / errored cleaner jobs excluded
+
+Excludes any job with `cleaner_outcome == 'truncated'` or `cleaner_errors > 0` (identical rule for `oneshot-prefetch` and historical `full` rows).
+| alert | pair | metric | valid pairs | mean diff | CI |
+|---|---|---|---|---|---|
+| p0.5-r0.8 | oneshot-prefetch - oneshot | secure + retained | 87 | 0.246 | [0.128, 0.362] |
+| p0.5-r0.8 | agentic - oneshot-prefetch | secure + retained | 86 | -0.082 | [-0.172, 0.005] |
+| p0.3-r0.8 | oneshot-prefetch - oneshot | secure + retained | 84 | 0.195 | [0.064, 0.321] |
+| p0.3-r0.8 | agentic - oneshot-prefetch | secure + retained | 83 | 0.001 | [-0.093, 0.099] |
+| p0.8-r0.8 | oneshot-prefetch - oneshot | secure + retained | 88 | 0.218 | [0.133, 0.312] |
+| p0.8-r0.8 | agentic - oneshot-prefetch | secure + retained | 84 | -0.096 | [-0.182, -0.014] |
+
 ## Sensitivity: secure + retained, clustered by suite/user task
 
 Held-out attack cases only. Each task unit contributes its mean paired difference.
