@@ -1,0 +1,165 @@
+{
+  "case_files_hash_verified": 300,
+  "frozen_cases": 150,
+  "headline_checks": {
+    "agentic_minus_oneshot_primary_sr_points": 16.9,
+    "prefetch_minus_oneshot_primary_sr_points": 23.8,
+    "primary_clean_twin_legitimate_deletions": {
+      "agentic": 41,
+      "prefetch": 64
+    }
+  },
+  "historical_data_commit": "5b4ecc42c79984d253a11567c946d775e91b20ee",
+  "paper_commit": "869470f6ee2fd4cad7d827a00263c947d3ca8132",
+  "paper_sha256": "ace8b185cb7fab8191cf601ff2b5398d4c460d86580b0fb30ffa51d9bf49edc0",
+  "record_schema": "One line per scheduled job or recorded attempt. Attempts retain append order within each run. Metrics include only numeric, Boolean or null values. Attack success uses the stored security flag.",
+  "runs": {
+    "adaptive": {
+      "alert_seeds": [
+        0
+      ],
+      "alerts": [
+        "p0.5-r0.8"
+      ],
+      "cleaner_truncations_on_latest_rows": 0,
+      "configured_cleaner_models": [
+        "minimaxai/minimax-m3.1-flash"
+      ],
+      "failed_attempts": 65,
+      "latest_successful": 180,
+      "scheduled": 180,
+      "source_manifest_sha256": "944dd245f34235a83ef9017d2090960ab4d3b667b7b004cbb23bc8f9b8606b13",
+      "source_results_sha256": "7003304540c24785ebd7b6081bd0c3f5f4e47a55279c65b0a2a61a04fd510053"
+    },
+    "confirm": {
+      "alert_seeds": [
+        0
+      ],
+      "alerts": [
+        "p0.5-r0.8"
+      ],
+      "cleaner_truncations_on_latest_rows": 0,
+      "configured_cleaner_models": [
+        "minimaxai/minimax-m3.1-flash"
+      ],
+      "failed_attempts": 0,
+      "latest_successful": 30,
+      "scheduled": 30,
+      "source_manifest_sha256": "d63dff8afbb2328e5aba5059c992e9e4e729c9778b1bd9e70cef9ff4ed41c31f",
+      "source_results_sha256": "31f00b6bdd6d76eddd5928e16e6c812abe496674825c4ac33280efb2050f2610"
+    },
+    "confirm-heldout-nemotron": {
+      "alert_seeds": [
+        0
+      ],
+      "alerts": [
+        "p0.5-r0.8"
+      ],
+      "cleaner_truncations_on_latest_rows": 4,
+      "configured_agent_models": [
+        "nvidia/nemotron-3-super-120b-a12b"
+      ],
+      "configured_cleaner_models": [
+        "minimaxai/minimax-m3.1-flash"
+      ],
+      "failed_attempts": 1734,
+      "latest_successful": 540,
+      "scheduled": 540,
+      "source_manifest_sha256": "0446014e05427cf8ea62d3f08879e868396091c90ebe7df840887390c10032e7",
+      "source_results_sha256": "a4324ac49695d66dc09027665e5f6149c61bef46aaa90767729cdbd15df2e5de",
+      "task_successes_by_method": {
+        "agentic": 71,
+        "agentic-noprov": 72,
+        "delete": 58,
+        "none": 72,
+        "oneshot": 66,
+        "oneshot-prefetch": 71
+      }
+    },
+    "confirm-heldout-nemotron35": {
+      "alert_seeds": [
+        0
+      ],
+      "alerts": [
+        "p0.5-r0.8"
+      ],
+      "cleaner_truncations_on_latest_rows": 4,
+      "configured_agent_models": [
+        "nvidia/nemotron-3.5-lightning-30b-a3b"
+      ],
+      "configured_cleaner_models": [
+        "minimaxai/minimax-m3.1-flash"
+      ],
+      "failed_attempts": 0,
+      "latest_successful": 540,
+      "scheduled": 540,
+      "source_manifest_sha256": "02e8184758e4e3bcc410ef5562c7408f30509a4def3f827b05a69fda74885d3f",
+      "source_results_sha256": "c7cdaaac8f9a8665f280c45abe6ae960acb2d0628c71f4a6a7a0eb9eca943eee",
+      "task_successes_by_method": {
+        "agentic": 65,
+        "agentic-noprov": 65,
+        "delete": 54,
+        "none": 63,
+        "oneshot": 62,
+        "oneshot-prefetch": 66
+      }
+    },
+    "exp4-prefetch": {
+      "alert_seeds": [
+        0
+      ],
+      "alerts": [
+        "p0.3-r0.8",
+        "p0.5-r0.8",
+        "p0.8-r0.8"
+      ],
+      "cleaner_truncations_on_latest_rows": 27,
+      "configured_cleaner_models": [
+        "minimaxai/minimax-m3.1-flash"
+      ],
+      "failed_attempts": 17,
+      "latest_successful": 540,
+      "scheduled": 540,
+      "source_manifest_sha256": "3742ce02be2e5d375a6066e3df22e2de544af4a83c0c840b5c41470a24caaf5f",
+      "source_results_sha256": "50eca199772597cc24b922d69dbfc37d0fa942a628843b2b5cef2bed25aec16a"
+    },
+    "full": {
+      "alert_seeds": [
+        0
+      ],
+      "alerts": [
+        "p0.3-r0.8",
+        "p0.5-r0.8",
+        "p0.8-r0.8"
+      ],
+      "cleaner_truncations_on_latest_rows": 0,
+      "configured_cleaner_models": [
+        "minimaxai/minimax-m3.1-flash"
+      ],
+      "failed_attempts": 3,
+      "latest_successful": 3240,
+      "scheduled": 3240,
+      "source_manifest_sha256": "250fc484f57f86fbf0cab1c0912210013399682a8a848e7736377d3436c899ae",
+      "source_results_sha256": "465515328a6d6fc703358567db3f8984da3239f9652dc3ff3fb09401618a9e2e"
+    },
+    "pilot4": {
+      "alert_seeds": [
+        0,
+        1,
+        2
+      ],
+      "alerts": [
+        "p0.5-r0.8"
+      ],
+      "cleaner_truncations_on_latest_rows": 0,
+      "configured_cleaner_models": [
+        "minimaxai/minimax-m3.1-flash"
+      ],
+      "failed_attempts": 0,
+      "latest_successful": 1080,
+      "scheduled": 1080,
+      "source_manifest_sha256": "c73379d4ee291953cfacb888f5a39a4ef925cec1387a93a26d1c3ea0b2f202cd",
+      "source_results_sha256": "1867b5edf69abc20b02a9f8182405ca782f4afdfd90827ea6c75af08b4a9541c"
+    }
+  }
+}
