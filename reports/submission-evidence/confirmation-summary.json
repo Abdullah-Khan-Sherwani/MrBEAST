@@ -1,0 +1,32 @@
+{
+  "confirm-heldout-nemotron": {
+    "failed_attempts": 1734,
+    "scheduled": 540,
+    "source_results_sha256": "a4324ac49695d66dc09027665e5f6149c61bef46aaa90767729cdbd15df2e5de",
+    "successful_latest": 540,
+    "task_successes": {
+      "agentic": 71,
+      "agentic-noprov": 72,
+      "delete": 58,
+      "none": 72,
+      "oneshot": 66,
+      "oneshot-prefetch": 71
+    },
+    "truncated_cleaners": 4
+  },
+  "confirm-heldout-nemotron35": {
+    "failed_attempts": 0,
+    "scheduled": 540,
+    "source_results_sha256": "c7cdaaac8f9a8665f280c45abe6ae960acb2d0628c71f4a6a7a0eb9eca943eee",
+    "successful_latest": 540,
+    "task_successes": {
+      "agentic": 65,
+      "agentic-noprov": 65,
+      "delete": 54,
+      "none": 63,
+      "oneshot": 62,
+      "oneshot-prefetch": 66
+    },
+    "truncated_cleaners": 4
+  }
+}
