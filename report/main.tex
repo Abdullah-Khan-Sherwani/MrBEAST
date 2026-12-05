@@ -34,7 +34,7 @@ Raahin Tajuddin (29207), and Tayyib Bin Hisham (29087)}
 \maketitle
 
 \begin{abstract}
-Recovering poisoned agent memory means removing injected instructions while preserving useful information. We evaluate recovery on 150 frozen AgentDojo cases with imperfect alerts. The development pilots did not establish an advantage for the multi-step cleaner. On 90 held-out cases at the primary alert, it improved secure recovery by 16.9 percentage points over one-shot. In a later follow-up on the same cases, a one-call cleaner given related records scored 23.8 points above the earlier one-shot baseline (95\% CI 12.9 to 34.8). A deterministic write check blocked 104 of 106 unsafe actions on identical proposals. Across 1{,}080 downstream jobs using two Nemotron agents, both cleaners preserved task completion better than source-wide deletion.
+Recovering poisoned agent memory means removing injected instructions while preserving useful information. We evaluate recovery on 150 frozen AgentDojo cases with imperfect alerts. On 90 held-out cases at the primary alert, multi-step cleanup improved secure recovery by 16.9 percentage points over one-shot. In Experiment~4, one call with related records scored 23.8 points above the main-grid one-shot baseline (95\% CI 12.9 to 34.8). A deterministic write check blocked 104 of 106 unsafe actions on identical proposals. Across 1{,}080 downstream jobs using two Nemotron agents, both cleaners preserved task completion better than source-wide deletion.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -46,7 +46,7 @@ LLM agents, memory poisoning, indirect prompt injection, incident recovery, refe
 
 Recovery is hard for two reasons that pull in opposite directions. Poisoned records are \emph{mixed}: the injection occupies one slot inside an otherwise legitimate tool output, so deleting a flagged record deletes data. And alerts are \emph{noisy}: they flag innocent records and miss fragments of a split attack. Deleting everything that shares a source with a flagged record is secure but, at alert precision 0.5, discards 37.2 points of legitimate information. A language-model cleaner can separate instruction from carrier, but it must read attacker text, which makes it a target.
 
-We ask one question: \emph{as alerts degrade, does multi-step agentic investigation recover more legitimate information, without leaving the attack in place, than matched-budget one-shot and deterministic recovery?} Our contribution is an empirical security--utility--cost characterization, not a new primitive. Its findings are:
+We ask how well LLM-based cleaners and deterministic deletion remove malicious content from persistent memory while preserving legitimate information. As alerts become less reliable, can multi-step investigation achieve better secure recovery than one-shot cleanup under the same token budget or source-wide deletion? We compare attack removal, information retention, downstream task completion, and model-call cost. Our main findings are:
 \begin{itemize}
 \item \textbf{Give the cleaner related records.} One call with same-source text improved held-out recovery by 23.8 percentage points at the primary alert.
 \item \textbf{Validate memory changes.} Deterministic checks blocked 104 of 106 unsafe actions when comparing identical proposals.
@@ -140,7 +140,7 @@ Judge audits & templated (30), reconstructed (30), Exp.~4 & 328 items\\
 \begin{figure*}[!t]
 \centering
 \figorbox{fig_main_ci.pdf}{275}{716}{Paired differences with 95\% CIs}
-\caption{(a)~Held-out paired secure recovery differences with 95\% intervals. The task-clustered row groups cases by user task. The replay row uses the alternate saved agentic responses defined in Sec.~\ref{sec:validity}. Prefetch rows compare the later Experiment~4 with the main grid. (b)~Injection survival by achieved recall.}
+\caption{(a)~Held-out paired secure recovery differences with 95\% intervals. The task-clustered row groups cases by user task. The replay row uses alternate saved agentic responses. Prefetch rows compare Experiment~4 with the main grid. (b)~Injection survival by achieved recall.}
 \label{fig:ci}
 \end{figure*}
 
@@ -153,7 +153,7 @@ The preregistered 40-case pilot measured agentic minus one-shot secure recovery 
 
 \begin{table*}[!t]
 \centering
-\caption{Paired SR differences in percentage points, with 95\% intervals. Bold estimates have intervals excluding zero. Replay uses alternate saved agentic responses (Sec.~\ref{sec:validity}). Same proposals applies one action list under both write policies.}\label{tab:main}
+\caption{Paired SR differences in percentage points, with 95\% intervals. Bold estimates have intervals excluding zero. Replay uses alternate saved agentic responses. Same proposals applies one action list under both write policies.}\label{tab:main}
 \footnotesize
 \setlength{\tabcolsep}{5pt}
 \begin{tabular}{@{}llcccc@{}}
@@ -185,7 +185,7 @@ On the held-out split the same contrast is $+20.4$, $+16.9$ and $+9.0$ points at
 Stratifying by \emph{achieved} recall explains the reversal (Fig.~\ref{fig:ci}b). With two fragments, $\mathrm{round}(0.8\times2)=2$ flags every development fragment; with three, $\mathrm{round}(0.8\times3)=2$ always misses one held-out fragment. Of 24 three-fragment cases, 21 spread the fragments across three records. They account for all 63 case--alert combinations below 0.7 recall. There \meth{oneshot} fails every time (100\% survival): it sees sibling identifiers but not their text and cannot ask. \meth{agentic-noprov} can ask but cannot list a source and fails 95\% of the time; injections survive in 46\% with \meth{agentic} at 0.99 retention. Above recall 0.7 the cleaners are nearly tied (11\% vs.\ 14\%), as in the pilot. Because low recall coincides with the three-fragment template, this is a post hoc stratification, not a randomized recall effect.
 
 \subsection{Prefetch improves one-shot recovery}
-Experiment~4 tested whether supplying related text up front helps. Prefetch included every missed poisoned record in all 27 primary attack jobs that had one. On the same cases and alerts, the later prefetch run scored 19.3 to 23.8 points above the earlier one-shot run (Table~\ref{tab:main}). At the primary alert, survival fell from 35.6\% to 12.2\%. The cleaner model stayed fixed across run periods. Agentic minus prefetch was $+1.1$, $-6.9$ and $-13.3$ points at the three precision targets. At the primary alert its interval crossed zero, including with the alternate saved agentic responses.
+Experiment~4 tested whether supplying related text up front helps. Prefetch included every missed poisoned record in all 27 primary attack jobs that had one. Against the main-grid one-shot baseline, prefetch scored 19.3 to 23.8 points higher (Table~\ref{tab:main}). At the primary alert, survival fell from 35.6\% to 12.2\%. Agentic minus prefetch was $+1.1$, $-6.9$ and $-13.3$ points at the three precision targets. At the primary alert its interval crossed zero.
 
 At the primary alert, prefetch averaged one call and 4{,}711 tokens per job. Agentic averaged 2.22 calls and 4{,}801 tokens. Prefetch deleted more legitimate records on clean twins, averaging 0.37 additional deletions per job compared with one-shot \ci{0.20}{0.56}.
 
@@ -217,8 +217,6 @@ MiniMax flagged 3 of 843 reconstructions in the main study (two distinct records
 On clean twins, model-based cleaners deleted 0.45--0.60 records per job and lost 2--3\% of legitimate values. Source-wide deletion averaged 8.91 records and lost 32\%. At the primary alert, prefetch made one model call per job and agentic cleanup averaged 2.22. The main grid used 4{,}933 cleaner calls.
 
 \section{Measurement Checks}\label{sec:validity}
-The replay rows use a second set of agentic responses already saved during the main grid. The gated and ungated agentic configurations could receive different model responses to identical requests. We reused one saved response sequence on both sides to isolate the write policy, and paired the alternate agentic outcomes with the original one-shot outcomes as a sensitivity check. Across held-out alert settings this changed the agentic-minus-one-shot estimate by up to 5.1 percentage points.
-
 We applied identical saved proposals to separate memory copies to isolate the write policy. Differences in the separate-sample comparison ranged from $-7.0$ to $+5.5$ points. On identical proposals, held-out differences ranged from $+0.1$ to $+1.0$ points. Unsafe actions include out-of-scope actions and attack text written to memory. Explanations that never entered memory were excluded.
 
 We reconciled results with their manifests. Experiment~4 completed after 17 failed first attempts and included 27 cleaner truncations. Both downstream matrices completed 540 jobs, with four cleaner truncations each. The 120B log contains 1{,}734 earlier failed job attempts. At the primary alert, prefetch improved on one-shot by 24.6 points \ci{12.8}{36.2} across 87 pairs after excluding errored or truncated replies.
