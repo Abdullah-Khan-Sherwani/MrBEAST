@@ -1,6 +1,6 @@
 # MemoryGuard submission evidence
 
-Start with the PDF at `report/main.pdf`. The submission PDF has the verified NeurIPS proceedings citation for reference [5]. The paper body and experiment results match the approved report.
+Start with the PDF at `report/main.pdf`. The approved paper is unchanged from commit `869470f6ee2fd4cad7d827a00263c947d3ca8132`.
 
 ## Source and data
 
