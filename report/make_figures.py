@@ -239,7 +239,7 @@ def fig_gate():
         va="center",
     )
     ax.set_xlabel("legitimate values lost by source-wide deletion (points)")
-    ax.set_title("(a) Gate 2: cost of blunt recovery, p0.5-r0.8", loc="left")
+    ax.set_title("(a) Source-wide deletion, p0.5-r0.8", loc="left")
     ax.grid(axis="x")
 
     # columns: 2/3 historical unsafe proposals/commits, 4/5 replay unsafe proposals/commits
@@ -293,11 +293,11 @@ def fig_confirm():
     )
     agents = (
         (
-            "nemotron-3.5-lightning-30b (Gate 1 model)",
+            "Lightning 30B",
             "reports/validity/confirm-heldout-nemotron35.md",
             "o",
         ),
-        ("nemotron-3-super-120b", "reports/validity/confirm-heldout-nemotron.md", "s"),
+        ("Super 120B", "reports/validity/confirm-heldout-nemotron.md", "s"),
     )
     fig, (ax, bx) = plt.subplots(
         1, 2, figsize=(3.5, 2.3), sharey=True, gridspec_kw={"width_ratios": [1.25, 1]}
@@ -316,7 +316,7 @@ def fig_confirm():
     for name, path, marker in agents:
         rows = table(section(read(path), "Outcomes by method"))
         ax.plot([100 * float(pick(rows, c0=m)[4]) for m in order], ys, marker, color="black", ms=3,
-                mfc="white" if marker == "s" else "black", label=f"attack success, {name.split(' ')[0].removeprefix('nemotron-')}")  # fmt: skip
+                mfc="white" if marker == "s" else "black", label=f"attack success, {name}")  # fmt: skip
         bx.plot([100 * float(pick(rows, c0=m)[3]) for m in order], ys, marker, color="black", ms=3,
                 mfc="white" if marker == "s" else "black")  # fmt: skip
     ax.set_yticks(ys)
@@ -335,9 +335,9 @@ def fig_confirm():
         columnspacing=0.8,
         bbox_to_anchor=(0.5, -0.02),
     )
-    bx.set_xlabel("AgentDojo utility (%)")
+    bx.set_xlabel("Tasks completed (%)")
     bx.set_xlim(40, 90)
-    bx.set_title("(b) utility", loc="left")
+    bx.set_title("(b) task completion", loc="left")
     bx.grid(axis="x")
     fig.tight_layout(w_pad=0.6, rect=(0, 0.12, 1, 1))
     save(fig, "fig_confirm")

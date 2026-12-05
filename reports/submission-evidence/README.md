@@ -6,4 +6,6 @@ The two confirmation CSVs contain one latest successful row per scheduled job. T
 - The archived `run-data-2026-12` branch contains historical manifests, result rows, and the earlier response cache. The Experiment 4 manifest and outcome rows are tracked in `reports/exp4/`. The later raw provider replies, prompts, traces, and credentials are excluded from this submission bundle.
 - `screenshots/` contains nine supplied excerpts from the pre-revision paper, in the reviewer's order. They document editorial feedback. Run evidence is provided by the result tables, manifests, and the two verified CSV exports.
 
+`verified-run-summary.png` is a dated verification capture generated from the two score exports, Experiment 4 results, and all 300 case hashes. It also appears in the paper appendix.
+
 For a short cross-check, group each CSV by `method` and count `utility` values equal to `True`. Each group has 90 rows. Compare with the corresponding report under `reports/validity/`. Pair methods on `case_id` within each CSV to recompute the case-level contrasts. The task clusters use the suite and user-task portion of each case identifier.
