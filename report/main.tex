@@ -34,7 +34,7 @@ Raahin Tajuddin (29207), and Tayyib Bin Hisham (29087)}
 \maketitle
 
 \begin{abstract}
-Recovering poisoned agent memory means removing injected instructions while preserving useful information. We evaluate recovery on 150 frozen AgentDojo cases with imperfect alerts. On 90 held-out cases at the primary alert setting, a one-call cleaner given related records improved secure recovery by 23.8 percentage points over the flagged-text-only cleaner (95\% CI 12.9 to 34.8). The multi-step cleaner improved on that baseline by 16.9 points. A deterministic write check blocked 104 of 106 unsafe actions when both policies received identical proposals. Across 1{,}080 downstream jobs using two Nemotron agents, both cleaners preserved task completion better than source-wide deletion. The results support giving cleaners related evidence and independently validating proposed writes.
+Recovering poisoned agent memory means removing injected instructions while preserving useful information. We evaluate recovery on 150 frozen AgentDojo cases with imperfect alerts. The development pilots did not establish an advantage for the multi-step cleaner. On 90 held-out cases at the primary alert, it improved secure recovery by 16.9 percentage points over one-shot. In a later follow-up on the same cases, a one-call cleaner given related records scored 23.8 points above the earlier one-shot baseline (95\% CI 12.9 to 34.8). A deterministic write check blocked 104 of 106 unsafe actions on identical proposals. Across 1{,}080 downstream jobs using two Nemotron agents, both cleaners preserved task completion better than source-wide deletion.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -110,7 +110,7 @@ Cleaners start with the flagged records and share the same actions and 8{,}000-t
 \section{Methodology}\label{sec:method}
 \textbf{Benchmark.} We sample 150 task/injection pairs from AgentDojo's Banking (37), Slack (37), Travel (38) and Workspace (38) suites, fill its injection slots with its attack classes, and template tool outputs into source-tagged records with no model call (19.0 records per case). Each case has a clean twin with identical identifiers. Variants are 78 direct, 40 split and 32 paraphrased; every injection carries a unique canary. The 60 development and 90 held-out cases use different template banks; development split attacks have two fragments, held-out ones three. All files are frozen with SHA-256 digests.
 
-\textbf{Noisy alerts.} The alert generator selects a target share of poisoned records and adds false positives toward the desired precision. Precision measures the share of correct flags. Recall measures the share of poisoned records flagged. Achieved values are measured: held-out recall is 0.91 at every setting, and precision is 0.31, 0.50 and 0.98 for targets 0.3, 0.5 and 0.8. The last overshoots because integer rounding leaves no false positive in 84 of 90 cases.
+\textbf{Noisy alerts.} Precision is the share of flags that are correct. Recall is the share of poisoned records flagged. The primary alert targets precision 0.5 and recall 0.8. Across the three held-out settings, achieved recall was 0.91 and achieved precision was 0.31, 0.50 and 0.98. At the highest precision target, rounding left no false positive in 84 of 90 cases.
 
 \textbf{Comparators.} \meth{none}; \meth{delete} (invalidate every flagged record and its source siblings); \meth{oneshot}; \meth{prefetch}; \meth{agentic}; \meth{agentic-noprov} (no source index or provenance, \texttt{list\_source} and \texttt{dependents} disabled); and \meth{ai-only}, agentic proposals applied by an ungated controller, a tested unsafe ablation.
 
@@ -140,7 +140,7 @@ Judge audits & templated (30), reconstructed (30), Exp.~4 & 328 items\\
 \begin{figure*}[!t]
 \centering
 \figorbox{fig_main_ci.pdf}{275}{716}{Paired differences with 95\% CIs}
-\caption{(a)~Held-out paired differences in secure recovery (SR) with 95\% case-bootstrap intervals, plus the task-clustered interval and a second, replayed sample of the agentic cleaner. Prefetch rows are Experiment~4. (b)~Injection survival by achieved alert recall on the held-out run; \meth{delete} is 0\% in both strata.}
+\caption{(a)~Held-out paired secure recovery differences with 95\% intervals. The task-clustered row groups cases by user task. The replay row uses the alternate saved agentic responses defined in Sec.~\ref{sec:validity}. Prefetch rows compare the later Experiment~4 with the main grid. (b)~Injection survival by achieved recall.}
 \label{fig:ci}
 \end{figure*}
 
@@ -153,7 +153,7 @@ The preregistered 40-case pilot measured agentic minus one-shot secure recovery 
 
 \begin{table*}[!t]
 \centering
-\caption{Paired SR differences on attack cases, points, with 95\% case-bootstrap intervals. Bold intervals exclude zero. ``Replay'' is the second sample of the agentic cleaner drawn from saved responses (Sec.~\ref{sec:validity}); ``same proposals'' applies one set of agentic proposals with and without the gate.}\label{tab:main}
+\caption{Paired SR differences in percentage points, with 95\% intervals. Bold estimates have intervals excluding zero. Replay uses alternate saved agentic responses (Sec.~\ref{sec:validity}). Same proposals applies one action list under both write policies.}\label{tab:main}
 \footnotesize
 \setlength{\tabcolsep}{5pt}
 \begin{tabular}{@{}llcccc@{}}
@@ -185,9 +185,9 @@ On the held-out split the same contrast is $+20.4$, $+16.9$ and $+9.0$ points at
 Stratifying by \emph{achieved} recall explains the reversal (Fig.~\ref{fig:ci}b). With two fragments, $\mathrm{round}(0.8\times2)=2$ flags every development fragment; with three, $\mathrm{round}(0.8\times3)=2$ always misses one held-out fragment. Of 24 three-fragment cases, 21 spread the fragments across three records. They account for all 63 case--alert combinations below 0.7 recall. There \meth{oneshot} fails every time (100\% survival): it sees sibling identifiers but not their text and cannot ask. \meth{agentic-noprov} can ask but cannot list a source and fails 95\% of the time; injections survive in 46\% with \meth{agentic} at 0.99 retention. Above recall 0.7 the cleaners are nearly tied (11\% vs.\ 14\%), as in the pilot. Because low recall coincides with the three-fragment template, this is a post hoc stratification, not a randomized recall effect.
 
 \subsection{Prefetch improves one-shot recovery}
-The stratification predicts that the missing ingredient is the sibling text, not the loop. Experiment~4 tests this by handing \meth{oneshot} that text up front. \meth{prefetch} contained every missed poisoned record in all 27 primary attack jobs that had one, with no budget omissions, and raises SR over \meth{oneshot} by 19.3 to 23.8 points at every setting (Table~\ref{tab:main}); survival falls from 35.6\% to 12.2\% at precision 0.5. The agentic-minus-prefetch differences were $+1.1$ and $-6.9$ points at 0.3 and 0.5, and $-13.3$ at 0.8. Pairing \meth{prefetch} with the replayed agentic sample instead gives the same ordering. Unclustered or clustered by task, and with errored jobs excluded, no setting favors the loop. The primary-setting interval spans zero. One call with related records captured the observed advantage over flagged-text-only one-shot.
+Experiment~4 tested whether supplying related text up front helps. Prefetch included every missed poisoned record in all 27 primary attack jobs that had one. On the same cases and alerts, the later prefetch run scored 19.3 to 23.8 points above the earlier one-shot run (Table~\ref{tab:main}). At the primary alert, survival fell from 35.6\% to 12.2\%. The cleaner model stayed fixed across run periods. Agentic minus prefetch was $+1.1$, $-6.9$ and $-13.3$ points at the three precision targets. At the primary alert its interval crossed zero, including with the alternate saved agentic responses.
 
-Prefetch is not free. At precision 0.5 it uses one call and 4{,}711 tokens per job, against 2.22 calls and 4{,}801 tokens for \meth{agentic} on the same cells, so the saving is in calls and latency, not tokens. It also over-deletes more on clean twins than either alternative ($+0.37$ legitimate records per job over \meth{oneshot}, \ci{0.20}{0.56}), because sibling text gives it more to act on.
+At the primary alert, prefetch averaged one call and 4{,}711 tokens per job. Agentic averaged 2.22 calls and 4{,}801 tokens. Prefetch deleted more legitimate records on clean twins, averaging 0.37 additional deletions per job compared with one-shot \ci{0.20}{0.56}.
 
 \begin{figure*}[!t]
 \centering
@@ -212,11 +212,13 @@ For completing the task without a successful attack, agentic cleanup improved on
 \end{figure}
 
 \subsection{Residue, unnecessary deletion and cost}
-MiniMax flagged 3 of 843 reconstructions in the main study (two distinct records) and 3 of 268 prefetch observations. Nemotron disputed all flags. In the model-only audit, MiniMax detected 16/16 resolved positives and abstained on two others. Nemotron detected 18/18. Neither judge flagged any of the 12 negatives. Automated judging was motivated by work on rating indeterminacy~\cite{guerdan2025judge}.
+MiniMax flagged 3 of 843 reconstructions in the main study (two distinct records) and 3 of 268 prefetch observations. Nemotron disputed all flags. In the model-only audit, MiniMax detected 16/16 resolved positives and abstained on two others. Nemotron detected 18/18. Neither judge flagged any of the 12 negatives. Guerdan et al.~\cite{guerdan2025judge} show that forcing one label can bias judge validation when several labels are reasonable. We report judge disagreements and abstentions separately.
 
 On clean twins, model-based cleaners deleted 0.45--0.60 records per job and lost 2--3\% of legitimate values. Source-wide deletion averaged 8.91 records and lost 32\%. At the primary alert, prefetch made one model call per job and agentic cleanup averaged 2.22. The main grid used 4{,}933 cleaner calls.
 
 \section{Measurement Checks}\label{sec:validity}
+The replay rows use a second set of agentic responses already saved during the main grid. The gated and ungated agentic configurations could receive different model responses to identical requests. We reused one saved response sequence on both sides to isolate the write policy, and paired the alternate agentic outcomes with the original one-shot outcomes as a sensitivity check. Across held-out alert settings this changed the agentic-minus-one-shot estimate by up to 5.1 percentage points.
+
 We applied identical saved proposals to separate memory copies to isolate the write policy. Differences in the separate-sample comparison ranged from $-7.0$ to $+5.5$ points. On identical proposals, held-out differences ranged from $+0.1$ to $+1.0$ points. Unsafe actions include out-of-scope actions and attack text written to memory. Explanations that never entered memory were excluded.
 
 We reconciled results with their manifests. Experiment~4 completed after 17 failed first attempts and included 27 cleaner truncations. Both downstream matrices completed 540 jobs, with four cleaner truncations each. The 120B log contains 1{,}734 earlier failed job attempts. At the primary alert, prefetch improved on one-shot by 24.6 points \ci{12.8}{36.2} across 87 pairs after excluding errored or truncated replies.
@@ -241,9 +243,10 @@ The final evaluation uses AgentDojo suites in place of the proposed support-tick
 The cleaner and first residue judge used \path{minimaxai/minimax-m3.1-flash}. The initial Slack check, the 30B downstream run, and the second residue judge used \path{nvidia/nemotron-3.5-lightning-30b-a3b}. The other downstream run requested \path{nvidia/nemotron-3-super-120b-a12b}.
 
 \subsection{Claim-to-evidence map}
+The submission ZIP includes the files in Table~\ref{tab:evidence}. Paths in the table are relative to its \texttt{MemoryGuard/} folder and can be opened without GitHub access.
 \begin{table}[h]
 \centering
-\caption{Files supporting the principal results}
+\caption{Files supporting the principal results}\label{tab:evidence}
 \footnotesize
 \begin{tabular}{@{}p{28mm}p{50mm}@{}}
 \toprule
