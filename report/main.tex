@@ -233,7 +233,7 @@ At the primary alert, supplying related records improved one-shot secure recover
 
 \appendices
 \section{Evidence and Study Scope}
-The \href{https://github.com/Abdullah-Khan-Sherwani/MrBEAST}{project repository} contains code, frozen cases, manifests and reports. Evidence snapshot \href{https://github.com/Abdullah-Khan-Sherwani/MrBEAST/tree/e803789/reports/submission-evidence}{\texttt{e803789}} contains both confirmation score exports, log hashes, retry counts and review screenshots. See \texttt{reports/exp4.md} for prefetch results and \texttt{reports/validity/} for judge, policy and downstream reports. We used Python 3.12 and AgentDojo 0.1.35. The pilot alert seeds were 0, 1 and 2, and the held-out seed was 0. Local verification used WSL on an AMD Ryzen 5 240 host. NVIDIA NIM provided hosted inference. Its server hardware and per-response agent revisions were not recorded. Saved outcomes support table regeneration. Exact response replay requires the original model replies.
+The \href{https://github.com/Abdullah-Khan-Sherwani/MrBEAST}{project repository} contains code, frozen cases, manifests and reports. The \href{https://github.com/Abdullah-Khan-Sherwani/MrBEAST/tree/fix/experiment-validity/reports/submission-evidence}{submission evidence} contains both confirmation score exports, log hashes, retry counts, and timestamped terminal screenshots. See \texttt{reports/exp4.md} for prefetch results and \texttt{reports/validity/} for judge, policy and downstream reports. We used Python 3.12 and AgentDojo 0.1.35. The pilot alert seeds were 0, 1 and 2, and the held-out seed was 0. Local verification used WSL on an AMD Ryzen 5 240 host. NVIDIA NIM provided hosted inference. Its server hardware and per-response agent revisions were not recorded. Saved outcomes support table regeneration. Exact response replay requires the original model replies.
 
 The final evaluation uses AgentDojo suites in place of the proposed support-ticket and incident-triage workflows. It uses one hosted open-weight cleaner and separate models for downstream tests and judging. The ablations cover source context and write checks. The proposed AI-critic arm was outside the implemented scope. The adaptive comparison used three fixed variants per job. Case construction and automated checks supply evaluation labels. A client adapter connects AgentDojo to the hosted API.
 
@@ -261,12 +261,6 @@ Paraphrase judge & \path{reports/validity/template-audit.json}, \path{reports/va
 The archived pilot, full, adaptive and initial confirmation manifests reconcile to 1{,}080, 3{,}240, 180 and 30 completed jobs, respectively. The Experiment~4 and two held-out confirmation manifests each reconcile to 540 completed jobs. Completeness uses each job's latest row. Earlier failed attempts remain in the underlying logs, and completed rows can still record a failed cleaner reply. The original full-run results are identified by a SHA-256 digest in the Experiment~4 verification file.
 
 Both downstream score exports contain one row per completed case--method combination, with case identifiers, task-completion and attack-success flags, memory outcomes and cleaner-error counters. Grouping each export by method recovers the task counts in the report. Case-level differences use the matching method rows for the same case. To reproduce the task-clustered comparison, first average case differences within a suite and user task, then resample these groups. Identifiers and numeric outcomes are sufficient for these checks.
-
-\begin{figure*}[!t]
-\centering
-\includegraphics[width=0.94\textwidth]{../reports/submission-evidence/verified-run-summary.png}
-\caption{Verification capture generated from saved score exports and frozen case digests.}
-\end{figure*}
 
 \section*{AI Assistance}
 The team used Claude Code, ChatGPT/Codex, and DeepSeek to support implementation, testing, analysis, and editing. Reported values were checked against saved run results and repository tests.
