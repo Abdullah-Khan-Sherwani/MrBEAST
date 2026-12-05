@@ -187,7 +187,7 @@ Stratifying by \emph{achieved} recall explains the reversal (Fig.~\ref{fig:ci}b)
 \subsection{Prefetch improves one-shot recovery}
 Experiment~4 tested whether supplying related text up front helps. Prefetch included every missed poisoned record in all 27 primary attack jobs that had one. Against the main-grid one-shot baseline, prefetch scored 19.3 to 23.8 points higher (Table~\ref{tab:main}). At the primary alert, survival fell from 35.6\% to 12.2\%. Agentic minus prefetch was $+1.1$, $-6.9$ and $-13.3$ points at the three precision targets. At the primary alert its interval crossed zero.
 
-At the primary alert, prefetch averaged one call and 4{,}711 tokens per job. Agentic averaged 2.22 calls and 4{,}801 tokens. Prefetch deleted more legitimate records on clean twins, averaging 0.37 additional deletions per job compared with one-shot \ci{0.20}{0.56}.
+At the primary alert, prefetch averaged one call and 4{,}711 tokens per job. Agentic averaged 2.22 calls and 4{,}801 tokens. Prefetch deleted more legitimate records on clean twins, averaging 0.37 additional deletions per job compared with flagged-text-only one-shot \ci{0.20}{0.56}. Across the same 90 clean twins, multi-step cleanup deleted 41 legitimate records and one-call prefetch deleted 64. Multi-step cleanup averaged 0.256 fewer deletions per clean case (paired 95\% CI: 0.033 to 0.489 fewer).
 
 \begin{figure*}[!t]
 \centering
@@ -229,7 +229,7 @@ We reconciled results with their manifests. Experiment~4 completed after 17 fail
 \section{Limitations and Conclusion}\label{sec:limits}
 The study uses one cleaner model, synthetic alerts, and four AgentDojo suites. The held-out run uses one alert seed. Fragment count and alert coverage vary together, so the recall analysis is descriptive. The stored-memory metric measures labeled text, and the judges disagreed on flagged paraphrases. Few downstream attacks succeeded without cleanup, limiting comparisons among cleaners. The downstream comparisons use the cleaned stores produced for those runs. In both agent runs, 10 of 90 agentic cases differed from the main grid in at least one recorded cleanup outcome.
 
-At the primary alert, supplying related records improved one-shot secure recovery by 23.8 percentage points. Both targeted cleaners preserved task completion across two agent models, and deterministic write checks blocked 104 of 106 unsafe actions on matched proposals. The evidence supports giving the cleaner related records and validating changes independently.
+At the primary alert, supplying related records improved one-shot secure recovery by 23.8 percentage points. Prefetch used fewer model calls, while multi-step cleanup better preserved legitimate records in clean memory. Both targeted cleaners preserved task completion across two agent models, and deterministic write checks blocked 104 of 106 unsafe actions on matched proposals. The evidence supports giving the cleaner related records and validating changes independently.
 
 \appendices
 \section{Evidence and Study Scope}
